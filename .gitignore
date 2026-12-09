@@ -1,0 +1,4 @@
+bin/
+SI5351BeaconESP32/build/
+__pycache__/
+Thumbs.db

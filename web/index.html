@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Björn Pasteuning PA5DJ">
+<title>SI5351 Beacon</title>
+<style>
+:root {
+  --bg: #f4f5f7; --panel: #ffffff; --text: #1d2330; --muted: #667085; --line: #d9dde4;
+  --accent: #1f6feb; --ok: #1a7f37; --warn: #b26b00; --bad: #c62828; --mark: #1a7f37; --space: #8a94a6;
+  --code: #eef1f5; --hl: #ffd866; --rowon: #e6f4ea;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #14171c; --panel: #1d2128; --text: #e6e9ef; --muted: #98a2b3; --line: #313844;
+          --accent: #4c8dff; --ok: #3fb950; --warn: #d29922; --bad: #f85149; --mark: #3fb950; --space: #6e7681;
+          --code: #262b33; --hl: #8a6d00; --rowon: #1f3326; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+a { color: var(--accent); }
+header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; max-width: 1180px; margin: 0 auto; }
+h1 { font-size: 17px; margin: 0 10px 0 0; white-space: nowrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.chip.ok { color: var(--ok); border-color: var(--ok); }
+.chip.warn { color: var(--warn); border-color: var(--warn); }
+.chip.bad { color: var(--bad); border-color: var(--bad); }
+nav { display: flex; gap: 2px; padding: 0 16px; max-width: 1180px; margin: 0 auto; overflow-x: auto; }
+nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; padding: 8px 12px; color: var(--muted); white-space: nowrap; }
+nav button.on { color: var(--text); border-bottom-color: var(--accent); }
+main { max-width: 1180px; margin: 0 auto; padding: 16px; }
+section { display: none; }
+section.on { display: block; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+.card h2 { font-size: 15px; margin: 0 0 10px; }
+.grid { display: grid; grid-template-columns: 230px minmax(160px, 260px) 1fr; gap: 8px 12px; align-items: center; }
+.hint { color: var(--muted); font-size: 12.5px; }
+input, select, textarea, button { font: inherit; color: inherit; }
+input[type=text], input[type=number], input[type=password], select, textarea {
+  width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); }
+textarea { font-family: ui-monospace, Consolas, monospace; resize: vertical; }
+input:disabled, select:disabled { opacity: .45; }
+button { padding: 5px 12px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); cursor: pointer; margin: 2px 4px 2px 0; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.small { padding: 2px 7px; margin: 0 1px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.mono, .morse { font-family: ui-monospace, Consolas, monospace; }
+.morse { background: var(--code); border-radius: 5px; padding: 6px 8px; min-height: 2.2em; word-break: break-all; font-size: 13px; }
+.live { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--code); border-radius: 6px; padding: 8px 10px;
+        font-family: ui-monospace, Consolas, monospace; margin-top: 10px; }
+.key { min-width: 64px; text-align: center; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: #fff; background: var(--space); }
+.key.on { background: var(--mark); }
+.livetext { white-space: pre-wrap; word-break: break-all; flex: 1; }
+.livetext .cur { background: var(--hl); border-radius: 2px; }
+.livetext .done { opacity: .55; }
+.ontheair { margin-top: 8px; }
+.ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+.progress { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; flex: 1; min-width: 120px; }
+.progress div { height: 100%; background: var(--mark); width: 0; }
+.tones span { display: inline-block; width: 18px; text-align: center; border-radius: 3px; margin-right: 2px; }
+.tones span.on { background: var(--mark); color: #fff; }
+pre.term { background: var(--code); border-radius: 6px; padding: 8px; height: 320px; overflow: auto; margin: 0 0 8px; white-space: pre-wrap; }
+table.kv td { padding: 2px 14px 2px 0; vertical-align: top; }
+table.kv td:first-child { color: var(--muted); }
+.tbl { overflow-x: auto; }
+table.seq { border-collapse: collapse; width: 100%; min-width: 900px; }
+table.seq th { text-align: left; font-weight: 600; font-size: 12.5px; color: var(--muted); padding: 4px 4px; border-bottom: 1px solid var(--line); }
+table.seq td { padding: 3px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+table.seq tr.now td { background: var(--rowon); }
+table.seq tr.off td { opacity: .5; }
+table.seq input[type=number] { width: 64px; }
+table.seq .f { width: 130px; }
+table.seq .t { min-width: 170px; }
+.badge { display: inline-block; font-size: 11.5px; padding: 0 6px; border-radius: 8px; background: var(--mark); color: #fff; }
+.badge.warn { background: var(--warn); }
+.fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px 14px; }
+.fout { display: flex; align-items: center; gap: 6px; }
+.led { width: 12px; height: 12px; border-radius: 50%; background: var(--line); flex: none; }
+.led.on { background: var(--mark); box-shadow: 0 0 6px var(--mark); }
+footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(--muted); font-size: 12.5px; text-align: center; }
+#toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg);
+         padding: 8px 14px; border-radius: 6px; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 90vw; z-index: 9; }
+#toast.show { opacity: .95; }
+@media (max-width: 760px) {
+  .grid { grid-template-columns: 1fr; }
+  .grid .hint { margin-bottom: 6px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>SI5351 Beacon</h1>
+    <div class="chips">
+      <span class="chip" id="chChip">Si5351</span>
+      <span class="chip" id="chTime">time</span>
+      <span class="chip" id="chGps">GPS</span>
+      <span class="chip" id="chFilt" style="display:none">filters</span>
+      <span class="chip" id="chNet">WiFi</span>
+    </div>
+    <button id="btnSave" onclick="saveAll()" title="Store in the beacon: it starts with these settings at power-up">Store in beacon</button>
+  </div>
+  <nav id="nav"></nav>
+</header>
+
+<main>
+  <div id="outs"></div>
+
+  <section id="s-wspr">
+    <div class="card">
+      <h2>WSPR message</h2>
+      <p class="hint">One message for all WSPR steps of all outputs.</p>
+      <div class="grid">
+        <label for="wCall">Call</label><input type="text" id="wCall" maxlength="11"
+          oninput="this.value=this.value.toUpperCase()"><span class="hint">3..6 characters, a digit on the 2nd or 3rd place (type 1 message: no /P)</span>
+        <label for="wLoc">Locator</label><input type="text" id="wLoc" maxlength="6"
+          oninput="this.value=this.value.toUpperCase()"><span class="hint">4 or 6 characters; the first 4 are sent</span>
+        <label for="wGps">Locator from the GPS</label><span><input type="checkbox" id="wGps"></span><span class="hint">when the GPS has a position, else the locator above</span>
+        <label for="wDbm">Power in the message</label><select id="wDbm"></select><span class="hint">what you report; the Si5351 alone gives about +10 dBm (8 mA)</span>
+      </div>
+      <div class="row"><button class="primary" onclick="sendWmsg()">Send message to beacon</button><span id="wMsgInfo" class="hint"></span></div>
+    </div>
+    <div class="card">
+      <h2>How WSPR works here</h2>
+      <p class="hint">A WSPR step sends WSPR-2: 162 symbols of 0.683 s, four tones 1.465 Hz apart, starting 1 s after
+      an even UTC minute (110.6 s on the air). A WSPR step lasts one 2 minute slot and must start on an even minute:
+      make the steps before it add up to an even number of minutes. The time must be right to within about a second
+      (GPS, NTP or the RTC, tab <b>Time</b>). The frequency is the centre of the signal: dial + audio frequency
+      (e.g. 14.0956 MHz + 1500 Hz = 14.097100 MHz).</p>
+    </div>
+  </section>
+
+  <section id="s-filt">
+    <div class="card">
+      <h2>Filter outputs</h2>
+      <p class="hint">An I2C port expander on the same bus as the Si5351 (GPIO21 / 22) switches low-pass filters or
+      relays: each sequence step chooses one output. The output goes on before the new frequency, after the settle time.</p>
+      <div class="grid">
+        <label for="fType">Port expander</label><select id="fType"><option value="0">none</option><option value="1">PCF8574 / PCF8574A (8 outputs)</option><option value="2">MCP23017 (16 outputs)</option></select><span class="hint">MCP23017: GPA0..7 = 1..8, GPB0..7 = 9..16</span>
+        <label for="fAddr">I2C address</label><select id="fAddr"></select><span class="hint"><button class="small" onclick="filtScan()">Search</button> <span id="fScan"></span></span>
+        <label for="fLow">Active low</label><span><input type="checkbox" id="fLow"></span><span class="hint">most relay boards switch on a low input</span>
+        <label for="fSettle">Settle time, ms</label><input type="number" id="fSettle" min="0" max="500"><span class="hint">relays need about 10..50 ms</span>
+      </div>
+      <div class="row"><button class="primary" onclick="sendFilt()">Apply</button><span id="fInfo" class="hint"></span></div>
+    </div>
+    <div class="card">
+      <h2>Outputs</h2>
+      <p class="hint">A name helps in the sequence lists (e.g. "LPF 20 m"). <b>Test</b> switches an output on by hand
+      (on top of what the sequences ask), until you switch it off again.</p>
+      <div class="fgrid" id="fOuts"></div>
+      <div class="row"><button class="primary" onclick="sendFnames()">Save names</button><button onclick="filtTestSet(0)">All tests off</button></div>
+    </div>
+  </section>
+
+  <section id="s-ref">
+    <div class="card">
+      <h2>Reference</h2>
+      <div class="grid">
+        <label for="rXtal">Crystal frequency, Hz</label><input type="number" id="rXtal" min="10000000" max="40000000" step="1"><span class="hint">25 MHz on most modules</span>
+        <label for="rLoad">Crystal load</label><select id="rLoad"><option value="1">6 pF</option><option value="2">8 pF</option><option value="3">10 pF</option></select><span class="hint">8 pF for the usual module</span>
+        <label for="rCorr">Correction, ppb</label><input type="number" id="rCorr" min="-1000000" max="1000000" step="1"><span class="hint">+ = the crystal runs fast; 1 ppm = 1000 ppb</span>
+      </div>
+      <div class="row"><button class="primary" onclick="sendRef()">Send reference to beacon</button><span id="rInfo" class="hint"></span></div>
+    </div>
+    <div class="card">
+      <h2>Calibration</h2>
+      <p class="hint">1. Choose an output and press <b>Hold</b>: it sends a steady carrier on what it sends now (CW: mark, WSPR: tone 0)
+      and the sequence stays on this step.<br>
+      2. Measure it (counter, SDR, a receiver against a known signal).<br>
+      3. Type the measured frequency and press <b>Calculate</b>: the correction is worked out and put above. Then <b>Send reference</b>.</p>
+      <div class="grid">
+        <label for="cOut">Output</label><select id="cOut"></select><span class="hint" id="cExpect"></span>
+        <label for="cMeas">Measured frequency</label><input type="text" id="cMeas" placeholder="10.000012 or 10000012.3 Hz"><span class="hint" id="cResult"></span>
+      </div>
+      <div class="row">
+        <button onclick="calHold(1)">Hold</button><button onclick="calHold(0)">Run</button>
+        <button class="primary" onclick="calCalc()">Calculate</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="s-time">
+    <div class="card">
+      <h2>Time now</h2>
+      <table class="kv">
+        <tr><td>UTC</td><td class="mono" id="tNow">-</td></tr>
+        <tr><td>Source</td><td id="tSrc">-</td></tr>
+        <tr><td>Good enough for WSPR</td><td id="tValid">-</td></tr>
+        <tr><td>Next WSPR slot</td><td id="tNext">-</td></tr>
+        <tr><td>RTC (DS3231)</td><td id="tRtcState">-</td></tr>
+      </table>
+      <div class="row"><button onclick="setTimeFromBrowser()">Set from this device's clock</button>
+        <span class="hint">only without GPS / NTP; valid 1 hour</span></div>
+    </div>
+    <div class="card">
+      <h2>GPS</h2>
+      <table class="kv">
+        <tr><td>Data</td><td id="gData">-</td></tr>
+        <tr><td>Fix / satellites</td><td id="gFix">-</td></tr>
+        <tr><td>Position</td><td class="mono" id="gPos">-</td></tr>
+        <tr><td>Locator</td><td class="mono" id="gLoc">-</td></tr>
+        <tr><td>PPS</td><td id="gPps">-</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h2>Time sources</h2>
+      <div class="grid">
+        <label for="tGps">GPS</label><span><input type="checkbox" id="tGps"></span><span class="hint">NMEA on GPIO16 (GPS TX), PPS on GPIO4 (optional). Highest priority</span>
+        <label for="tBaud">GPS baud rate</label><select id="tBaud"><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select><span class="hint">most modules: 9600</span>
+        <label for="tNtp">NTP</label><span><input type="checkbox" id="tNtp"></span><span class="hint">needs WiFi with internet</span>
+        <label for="tServer">NTP server</label><input type="text" id="tServer"><span class="hint">e.g. pool.ntp.org</span>
+        <label for="tRtc">RTC DS3231</label><span><input type="checkbox" id="tRtc"></span><span class="hint">on the I2C bus (GPIO21 / 22); keeps the time without GPS / network, set from GPS / NTP</span>
+      </div>
+      <div class="row"><button class="primary" onclick="sendTime()">Apply</button></div>
+    </div>
+  </section>
+
+  <section id="s-net">
+    <div class="card">
+      <h2>WiFi now</h2>
+      <table class="kv">
+        <tr><td>Network</td><td id="nSta">-</td></tr>
+        <tr><td>Own access point</td><td id="nAp">-</td></tr>
+        <tr><td>Name</td><td id="nHost">-</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h2>WiFi settings</h2>
+      <div class="grid">
+        <label for="nSsid">Network (SSID)</label><input type="text" id="nSsid" maxlength="32"><span class="hint">empty = only the own access point</span>
+        <label for="nPass">Password</label><input type="password" id="nPass" maxlength="64" autocomplete="new-password"><span class="hint" id="nPassHint">empty = keep the stored one</span>
+        <label for="nHostIn">Name on the network</label><input type="text" id="nHostIn" maxlength="32"><span class="hint">http://<i>name</i>.local</span>
+        <label for="nApPass">Access point password</label><input type="password" id="nApPass" maxlength="64" autocomplete="new-password"><span class="hint">for the fallback network; empty = keep. Fewer than 8 characters = open</span>
+        <label for="nApAlways">Access point always on</label><span><input type="checkbox" id="nApAlways"></span><span class="hint">else only when the network cannot be reached</span>
+        <label for="nWebPass">Web page password</label><input type="password" id="nWebPass" maxlength="32" autocomplete="new-password"><span class="hint">user "admin"; empty = no password</span>
+      </div>
+      <div class="row"><button class="primary" onclick="sendNet()">Save and reconnect</button>
+        <span class="hint">The beacon keeps sending; the page may lose the connection for a moment.</span></div>
+    </div>
+  </section>
+
+  <section id="s-sys">
+    <div class="card">
+      <h2>Settings in the beacon</h2>
+      <p class="hint">Changes work immediately; <b>Store in beacon</b> keeps them for the next power-up.</p>
+      <div class="row">
+        <button class="primary" onclick="saveAll()">Store in beacon</button>
+        <button onclick="if(confirm('Back to the stored settings?'))cmdShow('LOAD')">Back to stored</button>
+        <button onclick="if(confirm('Factory settings (not stored until Store)?'))cmdShow('DEFAULTS')">Factory settings</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Profiles</h2>
+      <div class="row">
+        <button onclick="exportProfile()">Export to file</button>
+        <button onclick="document.getElementById('impFile').click()">Import from file</button>
+        <input type="file" id="impFile" accept=".json" style="display:none" onchange="importProfile(this)">
+        <span class="hint">outputs, sequences, WSPR message, filters and reference (no WiFi settings)</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Firmware</h2>
+      <table class="kv"><tr><td>Version</td><td id="sFw">-</td></tr><tr><td>Running</td><td id="sUp">-</td></tr></table>
+      <div class="row">
+        <input type="file" id="fwFile" accept=".bin">
+        <button class="primary" onclick="uploadFw()">Update</button>
+        <span class="hint" id="fwInfo">bin\SI5351BeaconESP32.ino.bin (made by build_esp32.bat)</span>
+      </div>
+      <div class="row"><button onclick="if(confirm('Restart the beacon?'))post('/api/reboot').then(()=>toast('Restarting...'))">Restart</button></div>
+    </div>
+    <div class="card">
+      <h2>Terminal</h2>
+      <pre class="term" id="term"></pre>
+      <div class="row" style="flex-wrap:nowrap">
+        <input type="text" id="termIn" placeholder="HELP, CFG?, STATUS?, STEP?, SEQ 0, ..." onkeydown="if(event.key==='Enter')termSend()">
+        <button onclick="termSend()">Send</button><button onclick="document.getElementById('term').textContent=''">Clear</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>About</h2>
+      <p>SI5351 Beacon (ESP32) - built by <b>Björn Pasteuning PA5DJ</b><br>
+      <a href="https://www.ham4life.com" target="_blank" rel="noopener">www.ham4life.com</a> &middot;
+      <a href="https://www.pa5dj.nl" target="_blank" rel="noopener">www.pa5dj.nl</a></p>
+    </div>
+  </section>
+</main>
+<footer>SI5351 Beacon &middot; built by Björn Pasteuning PA5DJ &middot;
+  <a href="https://www.ham4life.com" target="_blank" rel="noopener">www.ham4life.com</a> &middot;
+  <a href="https://www.pa5dj.nl" target="_blank" rel="noopener">www.pa5dj.nl</a></footer>
+<datalist id="wsprBands"></datalist>
+<div id="toast"></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const NB = 3;
+let S = null;          // /api/state
+let L = null;          // /api/live
+let tab = 'o0';
+const SEQ = [[], [], []];          // sequences being edited
+const seqDirty = [false, false, false];
+
+// ---------------------------------------------------------------- helpers
+function toast(t, ms) { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('show'), ms || 2500); }
+async function get(p) { const r = await fetch(p, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); }
+async function post(p, data) {
+  const r = await fetch(p, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(data || {}) });
+  return r.text();
+}
+async function cmd(c) {
+  const t = await post('/api/cmd', { c });
+  termLog('> ' + c.replace(/\n/g, '\n> ') + '\n' + t);
+  return t;
+}
+function errOf(t) { return t.split('\n').filter(l => l.startsWith('ERR')); }
+async function cmdShow(c) { const t = await cmd(c); const e = errOf(t); toast(e.length ? c.split(' ')[0] + ': ' + e[0] : 'OK'); await loadState(); return t; }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+// frequencies (same rules as the Windows program)
+function parseFreq(text) {
+  let s = String(text).trim().replace(/[ _]/g, '').toLowerCase().replace(',', '.');
+  if (s.endsWith('hz')) s = s.slice(0, -2);
+  let mult = 0;
+  if (s.endsWith('g')) { mult = 1e9; s = s.slice(0, -1); }
+  else if (s.endsWith('m')) { mult = 1e6; s = s.slice(0, -1); }
+  else if (s.endsWith('k')) { mult = 1e3; s = s.slice(0, -1); }
+  if (!/^\d*\.?\d+(e[+-]?\d+)?$/.test(s)) return null;
+  const v = parseFloat(s);
+  if (!(v >= 0)) return null;
+  if (mult === 0) mult = v < 1000 ? 1e6 : 1;
+  return Math.round(v * mult * 100) / 100;
+}
+function mhz(hz) { let s = (hz / 1e6).toFixed(8); s = s.replace(/0{1,2}$/, ''); return s; }
+function hzStr(hz) { const [i, f] = Number(hz).toFixed(2).split('.'); return i.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + '.' + f + ' Hz'; }
+function centi(s) { return Number(s) / 100; }
+
+// Morse (same table and timing as the firmware)
+const MORSE = { 'A': '.-', 'B': '-...', 'C': '-.-.', 'D': '-..', 'E': '.', 'F': '..-.', 'G': '--.', 'H': '....', 'I': '..', 'J': '.---',
+  'K': '-.-', 'L': '.-..', 'M': '--', 'N': '-.', 'O': '---', 'P': '.--.', 'Q': '--.-', 'R': '.-.', 'S': '...', 'T': '-', 'U': '..-',
+  'V': '...-', 'W': '.--', 'X': '-..-', 'Y': '-.--', 'Z': '--..', '0': '-----', '1': '.----', '2': '..---', '3': '...--', '4': '....-',
+  '5': '.....', '6': '-....', '7': '--...', '8': '---..', '9': '----.', '.': '.-.-.-', ',': '--..--', '?': '..--..', '/': '-..-.',
+  '=': '-...-', '+': '.-.-.', '-': '-....-', '(': '-.--.', ')': '-.--.-', "'": '.----.', ':': '---...', ';': '-.-.-.', '"': '.-..-.',
+  '@': '.--.-.', '!': '-.-.--', '&': '.-...', '$': '...-..-', '_': '..--.-' };
+const okChar = c => c === ' ' || c === '<' || c === '>' || MORSE[c] !== undefined;
+const clean = t => [...String(t).toUpperCase()].filter(okChar).join('');
+function toMorse(text) {
+  const parts = []; let pro = false, cur = '';
+  for (const ch of clean(text)) {
+    if (ch === '<') { pro = true; continue; }
+    if (ch === '>') { pro = false; if (cur) { parts.push(cur); cur = ''; } continue; }
+    if (ch === ' ') { if (cur) { parts.push(cur); cur = ''; } if (parts.length && parts[parts.length - 1] !== '/') parts.push('/'); continue; }
+    cur += MORSE[ch];
+    if (!pro) { parts.push(cur); cur = ''; }
+  }
+  if (cur) parts.push(cur);
+  return parts.join(' ');
+}
+function units(text) {
+  let u = 0, pro = false;
+  for (const ch of clean(text)) {
+    if (ch === ' ') { u += 4; continue; }
+    if (ch === '<') { pro = true; continue; }
+    if (ch === '>') { pro = false; u += 2; continue; }
+    const c = MORSE[ch];
+    for (let i = 0; i < c.length; i++) { u += c[i] === '-' ? 3 : 1; u += (i === c.length - 1 && !pro) ? 3 : 1; }
+  }
+  return u + 4;
+}
+
+const BANDS = [
+  ['2200 m', 137500], ['630 m', 475700], ['160 m', 1838100], ['80 m', 3570100], ['60 m (EU)', 5366200], ['60 m (US)', 5288700],
+  ['40 m', 7040100], ['30 m', 10140200], ['20 m', 14097100], ['17 m', 18106100], ['15 m', 21096100], ['12 m', 24926100],
+  ['10 m', 28126100], ['6 m', 50294500], ['4 m', 70092500], ['2 m', 144490500]];
+const DBM = [0, 3, 7, 10, 13, 17, 20, 23, 27, 30, 33, 37, 40, 43, 47, 50, 53, 57, 60];
+const PSTATE = ['on the air', 'off', 'frequency not possible', 'a second output above 112.5 MHz at the same time (PLL B is taken)', 'no Si5351 found'];
+const DRIVE = ['2 mA (about 0 dBm)', '4 mA (about +5 dBm)', '6 mA (about +8 dBm)', '8 mA (about +10 dBm)'];
+
+// ---------------------------------------------------------------- page building
+function buildOutputs() {
+  let h = '';
+  for (let i = 0; i < NB; i++) {
+    const drv = DRIVE.map((d, k) => `<option value="${k}">${d}</option>`).join('');
+    h += `<section id="s-o${i}">
+    <div class="card">
+      <h2>Now on CLK${i}</h2>
+      <div id="now${i}" class="hint">-</div>
+      <div class="ontheair" id="air${i}"></div>
+      <div class="live" id="live${i}"><span class="key" id="key${i}">-</span><span class="livetext" id="ltext${i}"></span>
+        <span id="wst${i}" style="display:none"><span id="wstate${i}"></span></span>
+        <div class="progress" id="wpbar${i}" style="display:none"><div id="wprog${i}"></div></div><span class="tones" id="wtones${i}" style="display:none"></span></div>
+      <div class="row" id="cwKeys${i}">
+        <button onclick="cmdShow('KEY ${i} 1')">Hold mark</button><button onclick="cmdShow('KEY ${i} 2')">Hold space</button>
+        <button onclick="cmdShow('KEY ${i} 0')">Run</button><span class="hint">holding keeps the sequence on this step</span>
+      </div>
+      <div class="row" id="wsKeys${i}" style="display:none">
+        <button onclick="cmdShow('KEY ${i} 1')">Hold tone 0</button><button onclick="cmdShow('KEY ${i} 2')">1</button>
+        <button onclick="cmdShow('KEY ${i} 3')">2</button><button onclick="cmdShow('KEY ${i} 4')">3</button>
+        <button onclick="cmdShow('KEY ${i} 0')">Run</button><button onclick="cmdShow('KEY ${i} 5')">Send in the next slot</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Sequence <span class="hint" id="seqInfo${i}"></span></h2>
+      <p class="hint">Steps run in turn, each on its own frequency, CW or WSPR, with its own filter output. With the time set
+      the sequence follows UTC (the same on every restart); without it, CW steps run on a timer and WSPR steps are skipped.
+      No steps: CW on the frequency below, all the time. One step: that step all the time.</p>
+      <div class="tbl"><table class="seq">
+        <thead><tr><th>#</th><th>On</th><th>Mode</th><th>Frequency (MHz)</th><th>Filter</th><th>Minutes</th><th>WSPR 1 in</th><th>Spread Hz</th><th>Own CW text (empty = output text)</th><th>Starts</th><th></th></tr></thead>
+        <tbody id="seq${i}"></tbody>
+      </table></div>
+      <div class="row">
+        <button onclick="seqAdd(${i})">Add step</button>
+        <button class="primary" onclick="sendSeq(${i})">Send sequence to beacon</button>
+        <span id="seqWarn${i}" class="hint"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><label><input type="checkbox" id="en${i}"> Output CLK${i} on</label></h2>
+      <div class="grid">
+        <label for="freq${i}">Frequency without sequence</label><input type="text" id="freq${i}" oninput="cwPreview(${i})"><span class="hint mono" id="freqHz${i}"></span>
+        <label for="drive${i}">Output drive</label><select id="drive${i}">${drv}</select><span class="hint">into 50 ohm, for CW and WSPR</span>
+        <label for="mode${i}">CW keying</label><select id="mode${i}" onchange="cwPreview(${i})"><option value="0">FSK (F1A) - mark / space</option><option value="1">On / off (A1A)</option></select>
+          <span class="hint">FSK: the carrier is always on, mark and space are two frequencies.</span>
+        <label for="shift${i}">Shift (space - mark), Hz</label><input type="number" id="shift${i}" step="0.01" min="-100000" max="100000"><span class="hint" id="shiftHint${i}">e.g. -250</span>
+        <label for="wpm${i}">Speed, WPM</label><input type="number" id="wpm${i}" min="5" max="60" oninput="cwPreview(${i})"><span class="hint" id="wpmHint${i}"></span>
+        <label for="car${i}">Long carrier after the text, s</label><input type="number" id="car${i}" min="0" max="255" oninput="cwPreview(${i})"><span class="hint">steady mark, e.g. for signal reports; 0 = none</span>
+        <label for="pau${i}">Pause before the next round, s</label><input type="number" id="pau${i}" min="0" max="255" oninput="cwPreview(${i})"><span class="hint">space (FSK) or silence (on / off)</span>
+        <label for="text${i}">CW text</label><textarea id="text${i}" rows="3" style="grid-column: span 2" oninput="cwPreview(${i})"></textarea>
+        <span></span><span class="hint" id="textHint${i}" style="grid-column: span 2"></span>
+        <label>Morse</label><div class="morse" id="morse${i}" style="grid-column: span 2"></div>
+        <span></span><span class="hint" id="round${i}" style="grid-column: span 2"></span>
+      </div>
+      <div class="row"><button class="primary" onclick="sendCw(${i})">Send CLK${i} settings to beacon</button></div>
+    </div>
+  </section>`;
+  }
+  $('outs').innerHTML = h;
+  $('cOut').innerHTML = [0, 1, 2].map(i => `<option value="${i}">CLK${i}</option>`).join('');
+  $('cOut').onchange = calExpect;
+  $('wDbm').innerHTML = DBM.map(d => `<option value="${d}">${d} dBm (${dbmW(d)})</option>`).join('');
+  $('wsprBands').innerHTML = BANDS.map(b => `<option value="${mhz(b[1])}">${b[0]} WSPR</option>`).join('');
+  $('fAddr').innerHTML = [0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27].map(a => `<option value="${a}">0x${a.toString(16)}</option>`).join('');
+  const tabs = [['o0', 'CLK0'], ['o1', 'CLK1'], ['o2', 'CLK2'], ['wspr', 'WSPR message'], ['filt', 'Filters'], ['ref', 'Reference / calibration'], ['time', 'Time'], ['net', 'WiFi'], ['sys', 'System']];
+  $('nav').innerHTML = tabs.map(t => `<button id="t-${t[0]}" onclick="show('${t[0]}')">${t[1]}</button>`).join('');
+}
+function dbmW(d) { const w = Math.pow(10, d / 10) / 1000; return w >= 1 ? +w.toPrecision(2) + ' W' : +(w * 1000).toPrecision(2) + ' mW'; }
+
+function show(t) {
+  tab = t;
+  document.querySelectorAll('main section').forEach(s => s.classList.toggle('on', s.id === 's-' + t));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.id === 't-' + t));
+  if (location.hash !== '#' + t) location.hash = t;
+}
+
+// ---------------------------------------------------------------- state -> forms
+async function loadState() {
+  S = await get('/api/state');
+  for (let i = 0; i < NB; i++) {
+    const b = S.b[i];
+    $('en' + i).checked = !!b.en;
+    $('mode' + i).value = b.mode;
+    $('freq' + i).value = mhz(centi(b.freq));
+    $('shift' + i).value = (b.shift / 100).toFixed(2);
+    $('drive' + i).value = b.drive;
+    $('wpm' + i).value = b.wpm;
+    $('car' + i).value = b.carrier;
+    $('pau' + i).value = b.pause;
+    $('text' + i).value = b.text;
+    cwPreview(i);
+    showPlan(i);
+    if (!seqDirty[i]) { SEQ[i] = b.steps.map(s => Object.assign({}, s)); renderSeq(i); }
+  }
+  $('rXtal').value = S.ref.xtal; $('rLoad').value = S.ref.load; $('rCorr').value = S.ref.corr;
+  $('rInfo').textContent = `PLL A = ${S.ref.pllMult} x crystal = ${hzStr(centi(S.ref.pllA))}`;
+  $('wCall').value = S.wmsg.call; $('wLoc').value = S.wmsg.loc; $('wGps').checked = !!S.wmsg.gps; $('wDbm').value = S.wmsg.dbm;
+  $('wMsgInfo').innerHTML = S.wmsg.ok ? `<span class="ok">Message OK</span> - locator sent: <b>${esc(S.wmsg.used)}</b>` : '<span class="bad">No valid message: check call, locator and power</span>';
+  $('tGps').checked = !!S.tcfg.gps; $('tBaud').value = S.tcfg.baud; $('tNtp').checked = !!S.tcfg.ntp; $('tServer').value = S.tcfg.server; $('tRtc').checked = !!S.tcfg.rtc;
+  $('nSsid').value = S.net.ssid; $('nHostIn').value = S.net.host; $('nApAlways').checked = !!S.net.apAlways;
+  $('nPass').value = ''; $('nApPass').value = ''; $('nWebPass').value = '';
+  $('nPassHint').textContent = S.net.passSet ? 'empty = keep the stored one' : 'none stored';
+  $('nWebPass').placeholder = S.net.webPassSet ? '(set - type a new one, or leave empty to remove)' : '';
+  $('fType').value = S.filt.type; $('fAddr').value = S.filt.addr; $('fLow').checked = !!S.filt.activeLow; $('fSettle').value = S.filt.settle;
+  buildFiltOuts();
+  $('sFw').textContent = `SI5351-BEACON ${S.fw} (${S.variant})`;
+  calExpect();
+  saveBtn(S.unsaved);
+}
+
+function filterName(k) { return k ? (S && S.filt.names[k - 1] ? `${k}: ${S.filt.names[k - 1]}` : `out ${k}`) : '-'; }
+function filterCount() { return S && S.filt.type === 2 ? 16 : 8; }
+
+function showPlan(i) {
+  const p = S.b[i].plan;
+  const e = $('air' + i);
+  if (!S.b[i].en) { e.innerHTML = '<span class="hint">Output off</span>'; return; }
+  if (p.st !== 0) { e.innerHTML = `<span class="bad">${PSTATE[p.st] || p.st}</span>`; return; }
+  const via = p.pllB ? ' (PLL B)' : '';
+  const L0 = L && L.b[i];
+  const wspr = L0 ? L0.wspr : 0;
+  if (wspr) e.innerHTML = `<span class="ok">Ready</span> - tone 0 ${hzStr(centi(p.a))}, tone 3 ${hzStr(centi(p.b))}${via} <span class="hint">(as made by the Si5351, with the correction)</span>`;
+  else if (S.b[i].mode === 1) e.innerHTML = `<span class="ok">On the air</span> - ${hzStr(centi(p.a))}${via} <span class="hint">(as made by the Si5351, with the correction)</span>`;
+  else e.innerHTML = `<span class="ok">On the air</span> - mark ${hzStr(centi(p.a))}, space ${hzStr(centi(p.b))}${via} <span class="hint">(as made by the Si5351, with the correction)</span>`;
+}
+
+function saveBtn(unsaved) {
+  const b = $('btnSave');
+  b.classList.toggle('primary', !!unsaved);
+  b.textContent = unsaved ? 'Store in beacon *' : 'Store in beacon';
+  b.title = unsaved ? 'There are changes that are not stored yet: the beacon would start with the old settings after a power cut' : 'Everything is stored';
+}
+
+function cwPreview(i) {
+  const f = parseFreq($('freq' + i).value);
+  $('freqHz' + i).textContent = f === null ? 'e.g. 10.368 (MHz), 136.5k, 10368000 Hz' : hzStr(f) + ' (CW, when there is no sequence)';
+  const ook = $('mode' + i).value === '1';
+  $('shift' + i).disabled = ook;
+  $('shiftHint' + i).textContent = ook ? 'not used with on / off keying' : 'e.g. -250';
+  const wpm = Math.min(60, Math.max(5, +$('wpm' + i).value || 12));
+  const unit = Math.floor(1200 / wpm);
+  $('wpmHint' + i).textContent = `dot length = ${unit} ms (PARIS)`;
+  const t = $('text' + i).value;
+  const bad = [...t.toUpperCase()].filter(c => !okChar(c));
+  const max = S ? S.textMax : 200;
+  $('textHint' + i).innerHTML = `${clean(t).length} / ${max} characters - A-Z 0-9 .,?/=+-()':;"@!&$_ space, &lt;AR&gt; = prosign` +
+    (bad.length ? ` <span class="bad">- not sent: ${esc([...new Set(bad)].join(' '))}</span>` : '');
+  $('morse' + i).textContent = toMorse(t);
+  const tx = units(t) * unit / 1000, car = +$('car' + i).value || 0;
+  let pau = +$('pau' + i).value || 0;
+  if (car > 0 && pau < 7 * unit / 1000) pau = 7 * unit / 1000;
+  $('round' + i).textContent = `One round: ${(tx + car + pau).toFixed(1)} s (text ${tx.toFixed(1)} s + carrier ${car} s + pause ${pau.toFixed(1)} s)`;
+}
+
+// ---------------------------------------------------------------- sequences
+function stepMin(s) { return s.mode === 1 ? 2 : Math.max(1, s.min || 1); }
+function seqTiming(i) {
+  const st = SEQ[i]; let pos = 0; const starts = []; let mis = -1;
+  const on = st.filter(s => s.on).length;
+  const cyc = st.reduce((a, s) => a + (s.on ? stepMin(s) : 0), 0);
+  st.forEach((s, k) => {
+    if (!s.on) { starts.push(null); return; }
+    starts.push(pos);
+    if (on > 1 && s.mode === 1 && ((pos & 1) || (cyc & 1)) && mis < 0) mis = k;
+    pos += stepMin(s);
+  });
+  return { starts, cyc, mis, on };
+}
+function newStep(i) {
+  const last = SEQ[i][SEQ[i].length - 1];
+  return last ? Object.assign({}, last) : { on: 1, mode: 0, freq: String(S.b[i].freq), filter: 0, min: 1, every: 1, spread: 0, text: '' };
+}
+function seqAdd(i) {
+  if (SEQ[i].length >= S.nstep) { toast('At most ' + S.nstep + ' steps'); return; }
+  SEQ[i].push(newStep(i)); seqDirty[i] = true; renderSeq(i);
+}
+function seqDel(i, k) { SEQ[i].splice(k, 1); seqDirty[i] = true; renderSeq(i); }
+function seqMove(i, k, d) { const j = k + d; if (j < 0 || j >= SEQ[i].length) return; const t = SEQ[i][k]; SEQ[i][k] = SEQ[i][j]; SEQ[i][j] = t; seqDirty[i] = true; renderSeq(i); }
+function seqDup(i, k) { if (SEQ[i].length >= S.nstep) { toast('At most ' + S.nstep + ' steps'); return; } SEQ[i].splice(k + 1, 0, Object.assign({}, SEQ[i][k])); seqDirty[i] = true; renderSeq(i); }
+function seqSet(i, k, field, el) {
+  const s = SEQ[i][k];
+  if (field === 'on') s.on = el.checked ? 1 : 0;
+  else if (field === 'mode') s.mode = +el.value;
+  else if (field === 'freq') { const f = parseFreq(el.value); el.style.borderColor = (f === null || f < 8000 || f > 200e6) ? 'var(--bad)' : ''; if (f !== null) s.freq = String(Math.round(f * 100)); }
+  else if (field === 'text') s.text = el.value.toUpperCase();
+  else s[field] = +el.value;
+  seqDirty[i] = true;
+  if (field === 'mode' || field === 'on' || field === 'min') renderSeq(i); else seqInfo(i);
+}
+function renderSeq(i) {
+  const tm = seqTiming(i);
+  const n = filterCount();
+  const fopts = k => `<option value="0">-</option>` + Array.from({ length: n }, (_, x) => `<option value="${x + 1}"${k === x + 1 ? ' selected' : ''}>${esc(filterName(x + 1))}</option>`).join('');
+  $('seq' + i).innerHTML = SEQ[i].map((s, k) => {
+    const w = s.mode === 1;
+    const start = tm.starts[k];
+    return `<tr id="sr${i}_${k}" class="${s.on ? '' : 'off'}">
+      <td>${k + 1}</td>
+      <td><input type="checkbox" ${s.on ? 'checked' : ''} onchange="seqSet(${i},${k},'on',this)"></td>
+      <td><select onchange="seqSet(${i},${k},'mode',this)"><option value="0"${w ? '' : ' selected'}>CW</option><option value="1"${w ? ' selected' : ''}>WSPR</option></select></td>
+      <td><input type="text" class="f mono" list="wsprBands" value="${mhz(centi(s.freq))}" oninput="seqSet(${i},${k},'freq',this)"></td>
+      <td><select onchange="seqSet(${i},${k},'filter',this)">${fopts(s.filter)}</select></td>
+      <td><input type="number" min="1" max="60" value="${w ? 2 : s.min}" ${w ? 'disabled' : ''} onchange="seqSet(${i},${k},'min',this)"></td>
+      <td><input type="number" min="1" max="99" value="${s.every}" ${w ? '' : 'disabled'} onchange="seqSet(${i},${k},'every',this)"></td>
+      <td><input type="number" min="0" max="100" value="${s.spread}" ${w ? '' : 'disabled'} onchange="seqSet(${i},${k},'spread',this)"></td>
+      <td><input type="text" class="t mono" maxlength="${S.stepText}" value="${esc(s.text)}" ${w ? 'disabled' : ''} oninput="seqSet(${i},${k},'text',this)"></td>
+      <td class="hint mono">${start === null ? '-' : '+' + start + ' min'}${tm.mis === k ? ' <span class="badge warn">odd</span>' : ''}</td>
+      <td style="white-space:nowrap"><button class="small" title="Up" onclick="seqMove(${i},${k},-1)">&uarr;</button><button class="small" title="Down" onclick="seqMove(${i},${k},1)">&darr;</button><button class="small" title="Duplicate" onclick="seqDup(${i},${k})">&#x29C9;</button><button class="small" title="Remove" onclick="seqDel(${i},${k})">&times;</button></td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="11" class="hint">No steps: CW on the frequency of the output settings below.</td></tr>`;
+  seqInfo(i);
+}
+function seqInfo(i) {
+  const tm = seqTiming(i);
+  $('seqInfo' + i).textContent = SEQ[i].length ? `- ${SEQ[i].length} steps, ${tm.on} on, one round ${tm.cyc} min` : '';
+  let w = '';
+  if (tm.mis >= 0) w = `<span class="bad">Step ${tm.mis + 1} (WSPR) does not start on an even minute${tm.cyc & 1 ? ' (the round is an odd number of minutes)' : ''}: it will stay silent. Make the steps before it add up to an even number.</span> `;
+  if (seqDirty[i]) w += '<span class="warn">Changed - not sent to the beacon yet.</span>';
+  $('seqWarn' + i).innerHTML = w;
+}
+async function sendSeq(i) {
+  for (const s of SEQ[i]) {
+    const f = centi(s.freq);
+    if (!(f >= 8000 && f <= 200e6)) { toast('Frequency: 8 kHz .. 200 MHz'); return; }
+  }
+  const c = [`SEQ ${i} CLEAR`].concat(SEQ[i].map(s =>
+    `SEQ ${i} ADD ${s.on ? 1 : 0} ${s.mode ? 'WSPR' : 'CW'} ${s.freq} ${s.filter || 0} ${Math.max(1, s.min || 1)} ${Math.max(1, s.every || 1)} ${s.spread || 0} ${clean(s.text || '').slice(0, S.stepText)}`.trim()));
+  const r = await cmd(c.join('\n'));
+  const e = errOf(r);
+  seqDirty[i] = false;
+  toast(e.length ? 'CLK' + i + ' sequence: ' + e.join(', ') : 'CLK' + i + ' sequence sent');
+  await loadState();
+}
+
+// ---------------------------------------------------------------- forms -> beacon
+async function sendCw(i) {
+  const f = parseFreq($('freq' + i).value);
+  if (f === null || f < 8000 || f > 200e6) { toast('Frequency: 8 kHz .. 200 MHz'); return; }
+  const shift = Math.round((+$('shift' + i).value || 0) * 100);
+  const c = `BCN ${i} ${$('en' + i).checked ? 1 : 0} ${$('mode' + i).value} ${Math.round(f * 100)} ${shift} ${$('drive' + i).value} ` +
+    `${Math.min(60, Math.max(5, +$('wpm' + i).value || 12))} ${+$('car' + i).value || 0} ${+$('pau' + i).value || 0}`;
+  const text = clean($('text' + i).value).slice(0, S.textMax);
+  const r = await cmd(c + '\nTEXT ' + i + ' ' + text);
+  const e = errOf(r);
+  toast(e.length ? 'CLK' + i + ': ' + e[0] : 'CLK' + i + ' sent');
+  await loadState();
+}
+
+async function sendWmsg() {
+  await cmdShow(`WMSG ${$('wCall').value.trim() || 'NOCALL'} ${$('wLoc').value.trim() || 'JO22'} ${$('wDbm').value} ${$('wGps').checked ? 1 : 0}`);
+}
+
+async function sendRef() { await cmdShow(`REF ${Math.round(+$('rXtal').value)} ${$('rLoad').value} ${Math.round(+$('rCorr').value)}`); }
+async function saveAll() { await cmdShow('SAVE'); }
+
+function calExpect() {
+  if (!S) return;
+  const i = +$('cOut').value, p = S.b[i].plan;
+  $('cExpect').textContent = p.st === 0 ? 'the beacon makes ' + hzStr(centi(p.a)) : 'this output is not on the air';
+}
+async function calHold(on) { const i = +$('cOut').value; await cmdShow(`KEY ${i} ${on ? 1 : 0}`); }
+function calCalc() {
+  const i = +$('cOut').value, p = S.b[i].plan;
+  const m = parseFreq($('cMeas').value);
+  if (m === null || m <= 0) { $('cResult').textContent = 'Type the measured frequency, e.g. 10.000012 (MHz) or 10000012.3 Hz.'; return; }
+  if (p.st !== 0) { $('cResult').textContent = 'The output is not on the air.'; return; }
+  const ratio = m / centi(p.a);
+  if (Math.abs(ratio - 1) > 0.001) { $('cResult').textContent = 'More than 0.1 % off: is that the right output and frequency?'; return; }
+  // the beacon assumed crystal x (1 + old); really it is crystal x (1 + old) x measured / expected
+  const old = +$('rCorr').value || 0;
+  const corr = Math.round(((1 + old * 1e-9) * ratio - 1) * 1e9);
+  $('rCorr').value = corr;
+  $('cResult').innerHTML = `New correction: <b>${corr} ppb</b> (${(corr / 1000).toFixed(3)} ppm) - now <b>Send reference to beacon</b>.`;
+}
+
+// ---------------------------------------------------------------- filters
+function buildFiltOuts() {
+  const n = filterCount();
+  if ($('fOuts').childElementCount === n && $('fOuts').dataset.type == S.filt.type) return;
+  $('fOuts').dataset.type = S.filt.type;
+  $('fOuts').innerHTML = Array.from({ length: n }, (_, k) => `<div class="fout"><span class="led" id="fl${k}"></span><b style="width:22px">${k + 1}</b>
+    <input type="text" id="fn${k}" maxlength="12" value="${esc(S.filt.names[k] || '')}" placeholder="name"><button class="small" id="ft${k}" onclick="filtTestToggle(${k})">Test</button></div>`).join('');
+}
+async function sendFilt() {
+  const t = await cmd(`FILT ${$('fType').value} ${$('fAddr').value} ${$('fLow').checked ? 1 : 0} ${Math.min(500, Math.max(0, +$('fSettle').value || 0))}`);
+  const e = errOf(t);
+  toast(e.length ? (e[0] === 'ERR NODEV' ? 'No port expander answers on that address' : e[0]) : 'Filters applied');
+  await loadState();
+  for (let i = 0; i < NB; i++) renderSeq(i);
+}
+async function filtScan() {
+  const t = await cmd('FSCAN?');
+  const m = t.match(/^FSCAN(.*)$/m);
+  const a = m ? m[1].trim().split(/\s+/).filter(Boolean).map(Number) : [];
+  $('fScan').textContent = a.length ? 'found: ' + a.map(x => '0x' + x.toString(16)).join(', ') : 'nothing found on 0x20..0x27';
+  if (a.length) $('fAddr').value = a[0];
+}
+async function sendFnames() {
+  const n = filterCount(); const c = [];
+  for (let k = 0; k < n; k++) { const v = $('fn' + k).value.replace(/["\\]/g, '').trim().slice(0, 12); if (v !== (S.filt.names[k] || '')) c.push(`FNAME ${k + 1} ${v}`); }
+  if (!c.length) { toast('No changes'); return; }
+  const r = await cmd(c.join('\n'));
+  const e = errOf(r);
+  toast(e.length ? 'Names: ' + e[0] : 'Names saved (Store in beacon keeps them)');
+  await loadState();
+  for (let i = 0; i < NB; i++) renderSeq(i);
+}
+async function filtTestSet(mask) { await cmd('FTEST ' + mask); }
+function filtTestToggle(k) { const m = (L ? L.filt.test : 0) ^ (1 << k); filtTestSet(m); }
+
+// ---------------------------------------------------------------- time, network
+async function sendTime() {
+  await post('/api/time', { gps: $('tGps').checked ? 1 : 0, baud: $('tBaud').value, ntp: $('tNtp').checked ? 1 : 0, server: $('tServer').value.trim(), rtc: $('tRtc').checked ? 1 : 0 });
+  toast('Time sources applied'); await loadState();
+}
+async function setTimeFromBrowser() {
+  const r = await post('/api/settime', { ms: Date.now() });
+  toast(r.startsWith('OK') ? 'Time set from this device' : r);
+}
+async function sendNet() {
+  const d = { ssid: $('nSsid').value.trim(), host: $('nHostIn').value.trim(), apAlways: $('nApAlways').checked ? 1 : 0, webPass: $('nWebPass').value };
+  if ($('nPass').value) d.pass = $('nPass').value;
+  if ($('nApPass').value) d.apPass = $('nApPass').value;
+  if (!confirm('Save the WiFi settings and reconnect?')) return;
+  await post('/api/net', d);
+  toast('Saved - reconnecting. Find the beacon at http://' + (d.host || 'si5351-beacon') + '.local', 6000);
+}
+
+// ---------------------------------------------------------------- profiles, firmware, terminal
+function exportProfile() {
+  const p = { kind: 'SI5351-Beacon profile', version: 2, ref: { xtal: S.ref.xtal, load: S.ref.load, corr: S.ref.corr },
+    beacons: S.b.map(b => ({ en: b.en, mode: b.mode, freq: b.freq, shift: b.shift, drive: b.drive, wpm: b.wpm, carrier: b.carrier, pause: b.pause, text: b.text, steps: b.steps })),
+    wmsg: { call: S.wmsg.call, loc: S.wmsg.loc, dbm: S.wmsg.dbm, gps: S.wmsg.gps }, filt: S.filt };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(p, null, 2)], { type: 'application/json' }));
+  a.download = 'si5351-beacon-profile.json';
+  a.click();
+}
+async function importProfile(input) {
+  const f = input.files[0]; input.value = '';
+  if (!f) return;
+  let p;
+  try { p = JSON.parse(await f.text()); } catch { toast('Not a profile file'); return; }
+  if (!p.beacons || !p.ref) { toast('Not a profile file'); return; }
+  const c = [`REF ${p.ref.xtal} ${p.ref.load} ${p.ref.corr}`];
+  if (p.filt) {
+    c.push(`FILT ${p.filt.type} ${p.filt.addr} ${p.filt.activeLow} ${p.filt.settle}`);
+    (p.filt.names || []).forEach((n, k) => c.push(`FNAME ${k + 1} ${n}`));
+  }
+  p.beacons.forEach((b, i) => {
+    c.push(`BCN ${i} ${b.en} ${b.mode} ${b.freq} ${b.shift} ${b.drive} ${b.wpm} ${b.carrier} ${b.pause}`); c.push(`TEXT ${i} ${b.text}`);
+    c.push(`SEQ ${i} CLEAR`);
+    (b.steps || []).forEach(s => c.push(`SEQ ${i} ADD ${s.on} ${s.mode ? 'WSPR' : 'CW'} ${s.freq} ${s.filter} ${s.min} ${s.every} ${s.spread} ${s.text || ''}`.trim()));
+  });
+  // profiles of firmware 1.0 (global CW / WSPR mode)
+  if (p.op === 1 && p.wspr) p.wspr.forEach((w, i) => c.push(`WSPR ${i} ${w.en} ${w.freq} ${w.every} ${w.spread}`));
+  if (p.wmsg) c.push(`WMSG ${p.wmsg.call} ${p.wmsg.loc} ${p.wmsg.dbm} ${p.wmsg.gps}`);
+  const r = await cmd(c.join('\n'));
+  const e = errOf(r);
+  for (let i = 0; i < NB; i++) seqDirty[i] = false;
+  toast(e.length ? 'Imported with errors: ' + e.join(', ') : 'Profile loaded - Store in beacon to keep it', 4000);
+  await loadState();
+}
+function uploadFw() {
+  const f = $('fwFile').files[0];
+  if (!f) { toast('Choose the .bin file first'); return; }
+  if (!confirm(`Update the firmware with ${f.name} (${f.size} bytes)? The beacon restarts.`)) return;
+  const fd = new FormData(); fd.append('fw', f, f.name);
+  const x = new XMLHttpRequest();
+  x.upload.onprogress = e => { if (e.lengthComputable) $('fwInfo').textContent = 'Uploading ' + Math.round(e.loaded * 100 / e.total) + ' %'; };
+  x.onload = () => { $('fwInfo').textContent = x.responseText; if (x.status === 200) { toast('Updated - restarting, the page reloads in 10 s', 9000); setTimeout(() => location.reload(), 10000); } };
+  x.onerror = () => { $('fwInfo').textContent = 'Upload failed'; };
+  x.open('POST', '/api/update'); x.send(fd);
+}
+function termLog(t) { const e = $('term'); e.textContent += t; if (e.textContent.length > 40000) e.textContent = e.textContent.slice(-30000); e.scrollTop = e.scrollHeight; }
+async function termSend() { const c = $('termIn').value.trim(); if (!c) return; $('termIn').value = ''; await cmd(c); if (/^(BCN|TEXT|REF|MODE|WSPR|WMSG|LOAD|DEFAULTS|SAVE|SEQ|FILT|FNAME)/i.test(c)) { for (let i = 0; i < NB; i++) seqDirty[i] = false; loadState(); } }
+
+// ---------------------------------------------------------------- live view
+function chip(id, cls, text) { const e = $(id); e.className = 'chip ' + cls; e.textContent = text; }
+function hms(ms) { const s = Math.floor(ms / 1000); return [s / 3600, s / 60 % 60, s % 60].map(v => String(Math.floor(v)).padStart(2, '0')).join(':'); }
+function mmss(s) { return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+
+let lastStep = [null, null, null];
+function renderLive() {
+  if (!L || !S) return;
+  const c = L.chip;
+  if (!c.found) chip('chChip', 'bad', 'no Si5351');
+  else if (c.lolA || c.lolB || c.los || c.sysinit) chip('chChip', 'warn', 'Si5351: ' + [c.sysinit && 'init', c.lolA && 'PLL A unlocked', c.lolB && 'PLL B unlocked', c.los && 'no crystal'].filter(Boolean).join(', '));
+  else chip('chChip', c.keyErr ? 'warn' : 'ok', c.keyErr ? 'Si5351 OK, ' + c.keyErr + ' I2C errors' : 'Si5351 OK');
+  const t = L.time;
+  chip('chTime', t.valid ? 'ok' : (t.set ? 'warn' : ''), t.set ? `${hms(t.msDay)} UTC (${t.src})` : 'no time');
+  const g = L.gps;
+  chip('chGps', g.fix ? 'ok' : (g.data ? 'warn' : ''), g.fix ? `GPS ${g.sats} sat${g.pps ? ', PPS' : ''}` : (g.data ? 'GPS no fix' : 'no GPS'));
+  const n = L.net;
+  chip('chNet', n.sta ? 'ok' : (n.ap ? 'warn' : 'bad'), n.sta ? `WiFi ${n.ssid} ${n.rssi} dBm` : (n.ap ? 'access point ' + n.apSsid : 'no WiFi'));
+  const fc = $('chFilt');
+  fc.style.display = S.filt.type ? '' : 'none';
+  if (S.filt.type) chip('chFilt', L.filt.found ? 'ok' : 'bad', L.filt.found ? 'filters ' + (L.filt.mask ? Array.from({ length: 16 }, (_, k) => (L.filt.mask >> k) & 1 ? k + 1 : 0).filter(Boolean).join(',') : '-') : 'no port expander');
+  saveBtn(L.unsaved);
+
+  for (let i = 0; i < NB; i++) {
+    const b = L.b[i], cfgB = S.b[i];
+    const on = b.st === 0;
+    // what runs now
+    let now;
+    if (!cfgB.en) now = 'Output off';
+    else if (b.step === -2) now = 'Nothing to send (all steps off)';
+    else {
+      const what = b.wspr ? 'WSPR' : 'CW';
+      now = (b.step >= 0 ? `Step ${b.step + 1} of ${cfgB.steps.length}: ` : 'No sequence: ') + `<b>${what}</b> on <b>${mhz(centi(b.freq))} MHz</b>` +
+        (b.filter ? `, filter ${esc(filterName(b.filter))}` : '') + (b.pending ? ' <span class="warn">(filter settling)</span>' : '') +
+        (b.skip ? ' <span class="bad">- not on an even minute: silent</span>' : '') +
+        (b.left ? ` - next step in <b>${mmss(b.left)}</b>${b.timed ? '' : ' (no time: own timer)'}` : '');
+    }
+    $('now' + i).innerHTML = now;
+    if (lastStep[i] !== b.step + ':' + b.wspr) { lastStep[i] = b.step + ':' + b.wspr; showPlanLive(i); }
+    for (let k = 0; k < SEQ[i].length; k++) { const r = $(`sr${i}_${k}`); if (r) r.classList.toggle('now', !seqDirty[i] && k === b.step); }
+    $('cwKeys' + i).style.display = b.wspr ? 'none' : '';
+    $('wsKeys' + i).style.display = b.wspr ? '' : 'none';
+    $('ltext' + i).style.display = b.wspr ? 'none' : '';
+    ['wst', 'wpbar', 'wtones'].forEach(x => $(x + i).style.display = b.wspr ? '' : 'none');
+    const k = $('key' + i);
+    if (!b.wspr) {
+      k.className = 'key' + (on && b.key ? ' on' : '');
+      k.textContent = !on ? 'OFF' : (b.hold ? (b.hold === 1 ? 'HOLD M' : 'HOLD S') : (b.key ? 'MARK' : 'SPACE'));
+      const st = b.step >= 0 && cfgB.steps[b.step] ? cfgB.steps[b.step] : null;
+      const text = st && st.text ? st.text : cfgB.text;
+      let h;
+      if (!on) h = '<span class="hint">-</span>';
+      else if (b.hold) h = 'steady ' + (b.hold === 1 ? 'mark' : 'space');
+      else if (b.stage === 1) h = '<span class="done">' + esc(text) + '</span>  carrier';
+      else if (b.stage === 2) h = '<span class="done">' + esc(text) + '</span>  pause';
+      else {
+        const cur = Math.max(0, b.pos - 1);
+        h = '<span class="done">' + esc(text.slice(0, cur)) + '</span><span class="cur">' + esc(text.slice(cur, cur + 1) || ' ') + '</span>' + esc(text.slice(cur + 1));
+      }
+      $('ltext' + i).innerHTML = h;
+    } else {
+      const sending = b.ws === 2 || b.hold;
+      k.className = 'key' + (on && sending ? ' on' : '');
+      k.textContent = !on ? 'OFF' : (b.hold ? 'HOLD' : ['IDLE', 'WAIT', 'TX'][b.ws]);
+      let st;
+      if (!on) st = '';
+      else if (b.hold) st = 'steady tone ' + (b.hold - 1);
+      else if (b.ws === 2) st = `symbol ${b.sym + 1} / 162` + (b.offs ? `, ${b.offs > 0 ? '+' : ''}${b.offs} Hz` : '');
+      else if (b.ws === 1) st = 'starting...';
+      else if (b.skip) st = 'not on an even minute';
+      else if (!L.wmsg.ok) st = 'no valid message';
+      else if (!t.valid) st = 'waiting for the time';
+      else st = `next slot in ${t.next} s - sent ${L.sent}`;
+      $('wstate' + i).textContent = st;
+      $('wprog' + i).style.width = (b.ws === 2 ? (b.sym + 1) / 162 * 100 : 0) + '%';
+      $('wtones' + i).innerHTML = [0, 1, 2, 3].map(x => `<span class="${b.tone === x ? 'on' : ''}">${x}</span>`).join('');
+    }
+  }
+
+  if (tab === 'filt') {
+    const n = filterCount();
+    for (let k = 0; k < n; k++) {
+      const l = $('fl' + k); if (l) l.classList.toggle('on', !!((L.filt.mask >> k) & 1));
+      const b = $('ft' + k); if (b) b.classList.toggle('primary', !!((L.filt.test >> k) & 1));
+    }
+    $('fInfo').innerHTML = !S.filt.type ? 'no port expander set' : (L.filt.found ? '<span class="ok">port expander found</span>' : '<span class="bad">no answer on 0x' + S.filt.addr.toString(16) + '</span>');
+  }
+  if (tab === 'time') {
+    $('tNow').textContent = t.set ? new Date(t.epoch * 1000).toISOString().replace('T', ' ').replace('.000Z', ' UTC') : 'not set';
+    $('tSrc').textContent = t.set ? `${t.src}, last sync ${t.age} s ago` : 'none';
+    $('tValid').innerHTML = t.valid ? '<span class="ok">yes</span>' : '<span class="bad">no</span>';
+    $('tNext').textContent = t.set ? t.next + ' s' : '-';
+    $('tRtcState').innerHTML = t.rtc ? (t.rtcOk ? '<span class="ok">found, time valid</span>' : '<span class="warn">found, time not set yet</span>') : 'not found';
+    $('gData').innerHTML = g.data ? '<span class="ok">NMEA coming in</span>' + (g.bad ? ` (${g.bad} bad sentences)` : '') : 'nothing';
+    $('gFix').textContent = g.fix ? `fix, ${g.sats} satellites` : (g.data ? `no fix (${g.sats} satellites)` : '-');
+    $('gPos').textContent = g.fix ? `${(g.lat / 60000).toFixed(5)}, ${(g.lon / 60000).toFixed(5)}` : '-';
+    $('gLoc').textContent = g.loc || '-';
+    $('gPps').textContent = g.pps ? 'in use' : '-';
+  }
+  if (tab === 'net') {
+    $('nSta').innerHTML = n.sta ? `<span class="ok">${esc(n.ssid)}</span>, ${n.ip}, ${n.rssi} dBm` : (S.net.ssid ? `<span class="warn">not connected to ${esc(S.net.ssid)}</span>` : 'none set');
+    $('nAp').innerHTML = n.ap ? `<span class="warn">on</span>: ${esc(n.apSsid)} - http://${n.apIp} (${n.apClients} connected)` : 'off';
+    $('nHost').textContent = 'http://' + n.host + '.local';
+  }
+  if (tab === 'sys') {
+    const u = L.up;
+    $('sUp').textContent = `${Math.floor(u / 86400)} d ${hms((u % 86400) * 1000)}, free memory ${Math.round(L.heap / 1024)} kB`;
+  }
+}
+// the plan (frequencies the chip makes) changes with the step: read it again
+async function showPlanLive(i) {
+  try { const s = await get('/api/state'); S.b[i].plan = s.b[i].plan; showPlan(i); calExpect(); } catch (e) { }
+}
+
+let failCount = 0;
+async function poll() {
+  try {
+    L = await get('/api/live');
+    failCount = 0;
+    renderLive();
+  } catch (e) {
+    if (++failCount === 3) toast('No connection with the beacon...', 4000);
+  }
+  setTimeout(poll, 300);
+}
+
+// ---------------------------------------------------------------- start
+buildOutputs();
+window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t !== tab && document.getElementById('s-' + t)) show(t); });
+show((location.hash || '#o0').slice(1));
+if (!document.getElementById('s-' + tab)) show('o0');
+loadState().then(poll).catch(() => { toast('Cannot read the beacon'); poll(); });
+</script>
+</body>
+</html>

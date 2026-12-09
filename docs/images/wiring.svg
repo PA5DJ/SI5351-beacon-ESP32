@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 640" width="980" height="640" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
+    </marker>
+    <style>
+      .box { fill: #ffffff; stroke: #34495e; stroke-width: 1.6; rx: 8; }
+      .esp { fill: #eef4ff; stroke: #1f6feb; stroke-width: 2; }
+      .opt { fill: #ffffff; stroke: #7f8c8d; stroke-width: 1.4; stroke-dasharray: 6 4; }
+      .rf { fill: #effaf1; stroke: #1a7f37; stroke-width: 1.6; }
+      .t { font-weight: 600; font-size: 14px; fill: #1d2330; }
+      .s { fill: #555; font-size: 12px; }
+      .pin { fill: #1d2330; font-family: Consolas, monospace; font-size: 12px; }
+      .sda { stroke: #1f6feb; stroke-width: 2; fill: none; }
+      .scl { stroke: #b26b00; stroke-width: 2; fill: none; }
+      .sig { stroke: #444; stroke-width: 1.6; fill: none; }
+      .rfl { stroke: #1a7f37; stroke-width: 2.4; fill: none; }
+      .ctl { stroke: #8e44ad; stroke-width: 1.6; fill: none; stroke-dasharray: 5 3; }
+    </style>
+  </defs>
+  <rect width="980" height="640" fill="#ffffff"/>
+  <text x="20" y="30" class="t" font-size="17">SI5351 Beacon ESP32 - wiring</text>
+  <text x="20" y="50" class="s">solid = needed, dashed box = optional. All modules on 3.3 V; I2C 400 kHz.</text>
+
+  <!-- I2C bus -->
+  <path class="sda" d="M300,95 V470"/>
+  <path class="scl" d="M315,110 V485"/>
+  <text x="270" y="520" class="pin" fill="#1f6feb">SDA</text>
+  <text x="312" y="520" class="pin" fill="#b26b00">SCL</text>
+
+  <!-- Si5351 -->
+  <rect class="box rf" x="40" y="75" width="220" height="95" rx="8"/>
+  <text x="55" y="98" class="t">Si5351A module</text>
+  <text x="55" y="117" class="s">I2C 0x60, 25 MHz crystal</text>
+  <text x="55" y="140" class="pin">CLK0  CLK1  CLK2</text>
+  <text x="55" y="158" class="s">RF out, about +10 dBm (8 mA)</text>
+  <path class="sda" d="M260,95 H300"/><path class="scl" d="M260,110 H315"/>
+
+  <!-- DS3231 -->
+  <rect class="opt" x="40" y="200" width="220" height="70" rx="8"/>
+  <text x="55" y="223" class="t">DS3231 RTC</text>
+  <text x="55" y="242" class="s">I2C 0x68 - keeps UTC without</text>
+  <text x="55" y="258" class="s">GPS / NTP (for WSPR)</text>
+  <path class="sda" d="M260,220 H300"/><path class="scl" d="M260,235 H315"/>
+
+  <!-- port expander -->
+  <rect class="opt" x="40" y="300" width="220" height="95" rx="8"/>
+  <text x="55" y="323" class="t">PCF8574 / MCP23017</text>
+  <text x="55" y="342" class="s">I2C 0x20..0x27 + relay board</text>
+  <text x="55" y="360" class="s">filter outputs 1..8 (1..16)</text>
+  <text x="55" y="378" class="s">active low or high</text>
+  <path class="sda" d="M260,320 H300"/><path class="scl" d="M260,335 H315"/>
+
+  <!-- LPF bank -->
+  <rect class="box rf" x="40" y="440" width="220" height="110" rx="8"/>
+  <text x="55" y="463" class="t">Low-pass filter bank</text>
+  <text x="55" y="482" class="s">relay per band, e.g.</text>
+  <text x="55" y="500" class="pin">1 LPF 40m  2 LPF 30m</text>
+  <text x="55" y="517" class="pin">3 LPF 20m  4 LPF 10m</text>
+  <text x="55" y="536" class="s">each sequence step picks one</text>
+  <path class="ctl" d="M150,395 V440" marker-end="url(#arr)"/>
+  <text x="158" y="422" class="s" fill="#8e44ad">relays</text>
+  <!-- RF path -->
+  <path class="rfl" d="M40,140 H22 V495 H40" marker-end="url(#arr)"/>
+  <text x="2" y="320" class="s" fill="#1a7f37" transform="rotate(-90 12 320)">CLK0 RF</text>
+  <path class="rfl" d="M150,550 V590 H330" marker-end="url(#arr)"/>
+  <rect class="box rf" x="335" y="570" width="200" height="42" rx="8"/>
+  <text x="350" y="596" class="t">PA / attenuator / antenna</text>
+
+  <!-- ESP32 -->
+  <rect class="esp" x="360" y="70" width="230" height="440" rx="10"/>
+  <text x="385" y="100" class="t" font-size="16">ESP32 DevKit</text>
+  <text x="385" y="118" class="s">WROOM-32, USB 38400 baud</text>
+  <text x="372" y="160" class="pin">GPIO21  SDA</text>
+  <text x="372" y="190" class="pin">GPIO22  SCL</text>
+  <text x="372" y="230" class="pin">3V3 / GND -&gt; modules</text>
+  <text x="372" y="290" class="pin">GPIO2   on-board LED</text>
+  <text x="372" y="330" class="s">WiFi: own network or</text>
+  <text x="372" y="347" class="s">access point SI5351-Beacon-xxxx</text>
+  <text x="372" y="364" class="s">web page http://192.168.4.1</text>
+  <text x="372" y="381" class="s">or http://si5351-beacon.local</text>
+  <text x="485" y="160" class="pin" text-anchor="start"></text>
+  <text x="482" y="440" class="pin">GPIO16 RX</text>
+  <text x="482" y="465" class="pin">GPIO4  PPS</text>
+  <text x="472" y="250" class="pin">GPIO25 KEY0</text>
+  <text x="472" y="272" class="pin">GPIO26 KEY1</text>
+  <text x="472" y="294" class="pin">GPIO27 KEY2</text>
+  <path class="sda" d="M300,155 H360"/><path class="scl" d="M315,185 H360"/>
+
+  <!-- GPS -->
+  <rect class="opt" x="680" y="400" width="270" height="95" rx="8"/>
+  <text x="695" y="423" class="t">GPS module</text>
+  <text x="695" y="442" class="s">NMEA 9600 baud: time + locator</text>
+  <text x="695" y="460" class="pin">TX  -&gt; GPIO16</text>
+  <text x="695" y="478" class="pin">PPS -&gt; GPIO4 (time &lt; 1 ms)</text>
+  <path class="sig" d="M680,436 H590" marker-end="url(#arr)"/>
+  <path class="sig" d="M680,461 H590" marker-end="url(#arr)"/>
+
+  <!-- KEY / PTT -->
+  <rect class="opt" x="680" y="215" width="270" height="105" rx="8"/>
+  <text x="695" y="238" class="t">KEY / PTT outputs (3.3 V)</text>
+  <text x="695" y="257" class="s">high during CW mark / WSPR transmission</text>
+  <text x="695" y="275" class="s">e.g. PA PTT or a sequencer,</text>
+  <text x="695" y="293" class="s">through a transistor / opto-coupler</text>
+  <path class="sig" d="M590,246 H680" marker-end="url(#arr)"/>
+  <path class="sig" d="M590,268 H680" marker-end="url(#arr)"/>
+  <path class="sig" d="M590,290 H680" marker-end="url(#arr)"/>
+
+  <!-- browser -->
+  <rect class="box" x="680" y="75" width="270" height="95" rx="8"/>
+  <text x="695" y="98" class="t">Phone / PC browser</text>
+  <text x="695" y="117" class="s">sequences, filters, WSPR message,</text>
+  <text x="695" y="134" class="s">calibration, time, WiFi, live view,</text>
+  <text x="695" y="151" class="s">firmware update</text>
+  <path class="sig" d="M680,122 H590" marker-start="url(#arr)" marker-end="url(#arr)" stroke-dasharray="3 3"/>
+  <text x="604" y="114" class="s">WiFi</text>
+</svg>

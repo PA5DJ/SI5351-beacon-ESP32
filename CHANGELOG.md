@@ -1,0 +1,22 @@
+# Changelog - SI5351 Beacon ESP32
+
+## 1.1.0
+- Sequences: per output up to 16 steps, each CW or WSPR on its own frequency, own filter output, own length
+  (CW, minutes) and optional own CW text. Steps follow UTC (minutes since 1970 modulo the round); WSPR steps are
+  one 2 minute slot on an even minute; without time CW steps run on a timer. CW and WSPR now per output and per
+  step: the global CW / WSPR mode is gone (`MODE` / `WSPR` still work and make sequences).
+- Filter outputs: PCF8574 (8) or MCP23017 (16) port expander on the I2C bus, active high or low, settle time,
+  names and a test per output (tab *Filters*).
+- New commands `SEQ`, `STEP?`, `FILT`, `FILT?`, `FSCAN?`, `FNAME`, `FTEST`; `CFG?` gives `FILT`, `SEQ` and `STP` lines.
+- Fix: *Apply* on the Time tab always switched the DS3231 off (two elements with the same id).
+- The access point name comes from the factory MAC (was SI5351-Beacon-0000 on the air).
+- Mock server: `--at HH:MM:SS` for a fixed simulated UTC time.
+- Documentation with screenshots, wiring diagram and examples.
+- Credits: built by Björn Pasteuning PA5DJ - www.ham4life.com - www.pa5dj.nl (page, README, serial banner).
+
+## 1.0.0
+- First ESP32 version (ESP32 DevKit / WROOM-32): the beacon core of the Nano (CW + WSPR) in a 1 ms keyer task,
+  set up from a web page with live view (keying, text position, WSPR symbol and tone, time, GPS, WiFi),
+  calibration, profiles, terminal and firmware update over WiFi. WiFi with access point fallback (captive
+  portal) and mDNS; time from GPS (+ PPS), NTP and / or a DS3231 RTC. Same USB protocol as the Nano (38400),
+  plus `TIME?` and `NET?`. Built with arduino-cli by `build_esp32.bat`.

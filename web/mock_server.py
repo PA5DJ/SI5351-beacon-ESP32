@@ -1,0 +1,277 @@
+"""Mock of the SI5351 Beacon ESP32 web API, to work on web/index.html without hardware.
+
+    python mock_server.py [port] [--at HH:MM:SS]     then open http://localhost:8351
+
+--at starts the simulated UTC clock at that time of day (for repeatable screenshots).
+
+Serves index.html and simulates /api/state, /api/live and the commands the page uses
+(sequences on the PC clock, CW keying, WSPR slots, filter outputs). Standard library only.
+"""
+import json
+import os
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+START = time.time()
+CLOCK0 = START          # simulated UTC at START (see --at)
+
+
+def now_t():
+    return CLOCK0 + (time.time() - START)
+
+
+def step(on, mode, freq_hz, filt, minutes=1, every=1, spread=0, text=""):
+    return {"on": on, "mode": mode, "freq": str(int(round(freq_hz * 100))), "filter": filt, "min": minutes,
+            "every": every, "spread": spread, "text": text}
+
+
+def beacon(en, freq_hz, text, steps):
+    return {"en": en, "mode": 0, "freq": str(int(freq_hz * 100)), "shift": -25000, "drive": 3, "wpm": 12, "carrier": 5,
+            "pause": 3, "text": text, "steps": steps, "plan": {"st": 1, "pllB": 0, "a": "0", "b": "0"}, "cycle": 0, "mis": -1}
+
+
+S = {
+    "fw": "1.1.0", "variant": "ESP32", "textMax": 200, "nstep": 16, "nfilt": 16, "stepText": 64,
+    "ref": {"xtal": 25000000, "load": 2, "corr": 127845, "pllMult": 36, "pllA": "90011506032"},
+    "unsaved": 0,
+    "b": [
+        beacon(1, 14097100, "VVV DE PA5DJ JO22LO", [
+            step(1, 1, 7040100, 1),
+            step(1, 1, 10140200, 2),
+            step(1, 1, 14097100, 3),
+            step(1, 0, 28205000, 4, 2, text="VVV DE PA5DJ JO22LO 10M"),
+            step(1, 1, 28126100, 4)]),
+        beacon(1, 50053000, "VVV VVV DE PA5DJ JO22LO <AR>", []),
+        beacon(0, 10000000, "VVV DE NOCALL", []),
+    ],
+    "wmsg": {"call": "PA5DJ", "loc": "JO22", "dbm": 10, "gps": 1, "ok": 1, "used": "JO22"},
+    "filt": {"type": 1, "addr": 32, "activeLow": 1, "settle": 50,
+             "names": ["LPF 40m", "LPF 30m", "LPF 20m", "LPF 10m", "LPF 6m"] + [""] * 11},
+    "net": {"ssid": "HomeNet", "host": "si5351-beacon", "apAlways": 0, "passSet": 1, "apPassSet": 1, "webPassSet": 0,
+            "apSsid": "SI5351-Beacon-615C"},
+    "tcfg": {"ntp": 1, "server": "pool.ntp.org", "gps": 1, "baud": 9600, "rtc": 1},
+}
+
+
+def cfg_dump():
+    """The settings only (no plan or derived values), to show unsaved changes."""
+    c = json.loads(json.dumps(S))
+    c.pop("unsaved", None)
+    for b in c["b"]:
+        for k in ("plan", "cycle", "mis"):
+            b.pop(k, None)
+    return json.dumps(c, sort_keys=True)
+
+
+saved = cfg_dump()
+hold = [0, 0, 0]
+ftest = 0
+
+
+def step_min(s):
+    return 2 if s["mode"] == 1 else max(1, s["min"])
+
+
+def seq_info(b):
+    on = [s for s in b["steps"] if s["on"]]
+    cyc = sum(step_min(s) for s in on)
+    pos, mis = 0, -1
+    for k, s in enumerate(b["steps"]):
+        if not s["on"]:
+            continue
+        if len(on) > 1 and s["mode"] == 1 and ((pos & 1) or (cyc & 1)) and mis < 0:
+            mis = k
+        pos += step_min(s)
+    b["cycle"], b["mis"] = cyc, mis
+
+
+def current(i):
+    """step index, step, seconds left, misaligned"""
+    b = S["b"][i]
+    if not b["en"]:
+        return -2, None, 0, 0
+    if not b["steps"]:
+        return -1, None, 0, 0
+    on = [(k, s) for k, s in enumerate(b["steps"]) if s["on"]]
+    if not on:
+        return -2, None, 0, 0
+    if len(on) == 1:
+        return on[0][0], on[0][1], 0, 0
+    cyc = sum(step_min(s) for _, s in on)
+    t = now_t()
+    m = int(t // 60)
+    pos, s0 = m % cyc, 0
+    for k, s in on:
+        d = step_min(s)
+        if pos < s0 + d:
+            end = (m - pos + s0 + d) * 60
+            odd = s["mode"] == 1 and ((m - pos + s0) & 1)
+            return k, s, int(end - t + 0.999), int(odd)
+        s0 += d
+    return -2, None, 0, 0
+
+
+def plan(i):
+    b = S["b"][i]
+    k, s, _, _ = current(i)
+    if k == -2:
+        b["plan"] = {"st": 1, "pllB": 0, "a": "0", "b": "0"}
+        return
+    f = int(s["freq"]) if s else int(b["freq"])
+    if s and s["mode"] == 1:
+        b["plan"] = {"st": 0, "pllB": int(f > 11250000000), "a": str(f - 220), "b": str(f + 220)}
+    else:
+        b["plan"] = {"st": 0, "pllB": int(f > 11250000000), "a": str(f - 2), "b": str(f - 2 + (0 if b["mode"] else b["shift"]))}
+
+
+def command(line):
+    global saved, ftest
+    t = line.strip().split()
+    if not t:
+        return ""
+    c = t[0].upper()
+    if c == "FNAME":
+        k = int(t[1])
+        S["filt"]["names"][k - 1] = line.split(None, 2)[2] if len(t) > 2 else ""
+        return "OK\n"
+    if c == "TEXT":
+        S["b"][int(t[1])]["text"] = line.split(None, 2)[2].upper() if len(t) > 2 else ""
+        return "OK\n"
+    if c == "BCN":
+        b = S["b"][int(t[1])]
+        b.update(en=int(t[2]), mode=int(t[3]), freq=t[4], shift=int(t[5]), drive=int(t[6]), wpm=int(t[7]),
+                 carrier=int(t[8]), pause=int(t[9]))
+        return "BCN ...\nOK\n"
+    if c == "SEQ":
+        b = S["b"][int(t[1])]
+        op = t[2].upper()
+        if op == "CLEAR":
+            b["steps"] = []
+        elif op == "ADD":
+            text = line.split(None, 10)[10].upper() if len(t) > 10 else ""
+            b["steps"].append({"on": int(t[3]), "mode": 1 if t[4].upper() == "WSPR" else 0, "freq": t[5],
+                               "filter": int(t[6]), "min": int(t[7]), "every": int(t[8]), "spread": int(t[9]),
+                               "text": text})
+        seq_info(b)
+        return "SEQ ...\nOK\n"
+    if c == "FILT":
+        S["filt"].update(type=int(t[1]), addr=int(t[2]), activeLow=int(t[3]), settle=int(t[4]))
+        return "FILT ...\nOK\n"
+    if c in ("FSCAN?", "FSCAN"):
+        return "FSCAN 32\nOK\n"
+    if c == "FTEST":
+        ftest = int(t[1])
+        return "OK\n"
+    if c == "WMSG":
+        S["wmsg"].update(call=t[1], loc=t[2], dbm=int(t[3]), gps=int(t[4]), ok=1, used=t[2][:4])
+        return "WMSG ...\nOK\n"
+    if c == "REF":
+        S["ref"].update(xtal=int(t[1]), load=int(t[2]), corr=int(t[3]))
+        return "OK\n"
+    if c == "KEY":
+        hold[int(t[1])] = int(t[2]) if int(t[2]) < 5 else 0
+        return "OK\n"
+    if c == "SAVE":
+        saved = cfg_dump()
+        return "OK\n"
+    if c in ("HELP", "?"):
+        return "# mock beacon\nOK\n"
+    if c in ("ID?", "ID"):
+        return "ID SI5351-BEACON 1.1.0 1 3 200 ESP32\nOK\n"
+    return "ERR UNKNOWN\n"
+
+
+def live():
+    now = now_t()
+    ms = int((now % 86400) * 1000)
+    within = ms % 120000
+    bs = []
+    mask = ftest
+    for i in range(3):
+        b = S["b"][i]
+        k, s, left, skip = current(i)
+        plan(i)
+        wspr = int(bool(s and s["mode"] == 1))
+        text = (s["text"] if s and s["text"] else b["text"]) or " "
+        unit = 1.2 / max(5, b["wpm"])
+        cyc = len(text) * 8 * unit + 8
+        ph = (now - START) % cyc
+        pos = min(len(text), int(ph / (8 * unit)) + 1)
+        stage = 0 if ph < len(text) * 8 * unit else (1 if ph < len(text) * 8 * unit + 5 else 2)
+        key = int((ph / unit) % 2 < 1) if stage == 0 else int(stage == 1)
+        ws, sym = 0, 0
+        if wspr and not skip and 1000 <= within < 111600:
+            ws, sym = 2, min(161, (within - 1000) * 3 // 2048)
+        filt = s["filter"] if s else 0
+        if filt and k != -2:
+            mask |= 1 << (filt - 1)
+        bs.append({"st": b["plan"]["st"], "hold": hold[i], "key": key, "stage": stage, "pos": pos, "ws": ws, "sym": sym,
+                   "tone": (sym * 7) % 4 if ws == 2 else (hold[i] - 1 if hold[i] else -1), "offs": 0,
+                   "step": k, "wspr": wspr, "freq": s["freq"] if s else b["freq"], "filter": filt, "pending": 0,
+                   "skip": skip, "left": left, "timed": 1})
+    return {
+        "chip": {"found": 1, "sysinit": 0, "lolA": 0, "lolB": 0, "los": 0, "keyErr": 0},
+        "unsaved": int(cfg_dump() != saved), "filt": {"found": 1, "mask": mask, "test": ftest}, "b": bs,
+        "wmsg": {"ok": S["wmsg"]["ok"], "used": S["wmsg"]["used"]}, "sent": 3,
+        "time": {"set": 1, "valid": 1, "src": "GPS", "age": 0, "msDay": ms, "epoch": int(now),
+                 "next": (120000 - within) // 1000, "rtc": 1, "rtcOk": 1},
+        "gps": {"data": 1, "fix": 1, "sats": 8, "lat": 3123456, "lon": 285432, "loc": "JO22LO", "pps": 1, "bad": 0},
+        "net": {"sta": 1, "ssid": "HomeNet", "ip": "192.168.1.77", "rssi": -61, "ap": 0, "apSsid": "SI5351-Beacon-615C",
+                "apIp": "", "apClients": 0, "host": "si5351-beacon"},
+        "heap": 201000, "up": int(time.time() - START) + 93784,
+    }
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype="application/json"):
+        data = body.encode() if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path.split("#")[0] in ("/", "/index.html"):
+            with open(os.path.join(HERE, "index.html"), "rb") as f:
+                self.send(200, f.read(), "text/html; charset=utf-8")
+        elif self.path == "/api/state":
+            for i in range(3):
+                plan(i)
+                seq_info(S["b"][i])
+            S["unsaved"] = int(cfg_dump() != saved)
+            self.send(200, json.dumps(S))
+        elif self.path == "/api/live":
+            self.send(200, json.dumps(live()))
+        else:
+            self.send(404, "Not found", "text/plain")
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n).decode(errors="replace")
+        form = {k: v[0] for k, v in parse_qs(body, keep_blank_values=True).items()}
+        if self.path == "/api/cmd":
+            out = "".join(command(l) for l in form.get("c", "").split("\n") if l.strip())
+            self.send(200, out, "text/plain")
+        elif self.path in ("/api/net", "/api/time", "/api/settime", "/api/reboot", "/api/update"):
+            self.send(200, "OK", "text/plain")
+        else:
+            self.send(404, "Not found", "text/plain")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if "--at" in args:
+        k = args.index("--at")
+        h, m, sec = (int(x) for x in args[k + 1].split(":"))
+        CLOCK0 = START - START % 86400 + h * 3600 + m * 60 + sec
+        del args[k:k + 2]
+    port = int(args[0]) if args else 8351
+    print(f"Mock SI5351 Beacon on http://localhost:{port}")
+    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
