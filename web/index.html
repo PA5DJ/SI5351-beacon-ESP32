@@ -66,13 +66,15 @@ pre.term { background: var(--code); border-radius: 6px; padding: 8px; height: 32
 table.kv td { padding: 2px 14px 2px 0; vertical-align: top; }
 table.kv td:first-child { color: var(--muted); }
 .tbl { overflow-x: auto; }
-table.seq { border-collapse: collapse; width: 100%; min-width: 900px; }
+table.seq { border-collapse: collapse; width: 100%; min-width: 1020px; }
+table.seq td:nth-child(3) select { min-width: 84px; }
 table.seq th { text-align: left; font-weight: 600; font-size: 12.5px; color: var(--muted); padding: 4px 4px; border-bottom: 1px solid var(--line); }
 table.seq td { padding: 3px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 table.seq tr.now td { background: var(--rowon); }
 table.seq tr.off td { opacity: .5; }
 table.seq input[type=number] { width: 64px; }
 table.seq .f { width: 130px; }
+table.seq select.band { width: 100px; }
 table.seq .t { min-width: 170px; }
 .badge { display: inline-block; font-size: 11.5px; padding: 0 6px; border-radius: 8px; background: var(--mark); color: #fff; }
 .badge.warn { background: var(--warn); }
@@ -408,7 +410,7 @@ function buildOutputs() {
       the sequence follows UTC (the same on every restart); without it, CW steps run on a timer and WSPR steps are skipped.
       No steps: CW on the frequency below, all the time. One step: that step all the time.</p>
       <div class="tbl"><table class="seq">
-        <thead><tr><th>#</th><th>On</th><th>Mode</th><th>Frequency (MHz)</th><th>Filter</th><th>Minutes</th><th>WSPR 1 in</th><th>Spread Hz</th><th>Own CW text (empty = output text)</th><th>Starts</th><th></th></tr></thead>
+        <thead><tr><th>#</th><th>On</th><th>Mode</th><th>Band / frequency (MHz)</th><th>Filter</th><th>Minutes</th><th>WSPR 1 in</th><th>Spread Hz</th><th>Own CW text (empty = output text)</th><th>Starts</th><th></th></tr></thead>
         <tbody id="seq${i}"></tbody>
       </table></div>
       <div class="row">
@@ -562,12 +564,36 @@ function seqDup(i, k) { if (SEQ[i].length >= S.nstep) { toast('At most ' + S.nst
 function seqSet(i, k, field, el) {
   const s = SEQ[i][k];
   if (field === 'on') s.on = el.checked ? 1 : 0;
-  else if (field === 'mode') s.mode = +el.value;
-  else if (field === 'freq') { const f = parseFreq(el.value); el.style.borderColor = (f === null || f < 8000 || f > 200e6) ? 'var(--bad)' : ''; if (f !== null) s.freq = String(Math.round(f * 100)); }
+  else if (field === 'mode') {
+    s.mode = +el.value;
+    // to WSPR off a WSPR frequency: take the nearest WSPR band (within 5 %)
+    const f = centi(s.freq);
+    if (s.mode === 1 && bandOf(f) < 0) {
+      let best = -1;
+      BANDS.forEach((b, x) => { if (Math.abs(f - b[1]) <= 0.05 * b[1] && (best < 0 || Math.abs(f - b[1]) < Math.abs(f - BANDS[best][1]))) best = x; });
+      if (best >= 0) s.freq = String(BANDS[best][1] * 100);
+    }
+  }
+  else if (field === 'freq') { const f = parseFreq(el.value); el.style.borderColor = (f === null || f < 8000 || f > 200e6) ? 'var(--bad)' : ''; if (f !== null) s.freq = String(Math.round(f * 100)); const bs = el.parentNode.querySelector('select.band'); if (bs && f !== null) bs.value = String(bandOf(f)); }
   else if (field === 'text') s.text = el.value.toUpperCase();
   else s[field] = +el.value;
   seqDirty[i] = true;
   if (field === 'mode' || field === 'on' || field === 'min') renderSeq(i); else seqInfo(i);
+}
+// WSPR band of a frequency in Hz (within the 200 Hz WSPR window around the band's centre), or -1
+function bandOf(f) { return BANDS.findIndex(b => Math.abs(f - b[1]) <= 100); }
+function bandSel(i, k, f) {
+  const cur = bandOf(f);
+  return `<select class="band" title="WSPR band: sets the frequency" onchange="seqBand(${i},${k},this)">` +
+    `<option value="-1"${cur < 0 ? ' selected' : ''}>band...</option>` +
+    BANDS.map((b, x) => `<option value="${x}"${x === cur ? ' selected' : ''}>${b[0]}</option>`).join('') + `</select> `;
+}
+function seqBand(i, k, el) {
+  const x = +el.value;
+  if (x < 0) return;
+  SEQ[i][k].freq = String(BANDS[x][1] * 100);
+  seqDirty[i] = true;
+  renderSeq(i);
 }
 function renderSeq(i) {
   const tm = seqTiming(i);
@@ -580,7 +606,7 @@ function renderSeq(i) {
       <td>${k + 1}</td>
       <td><input type="checkbox" ${s.on ? 'checked' : ''} onchange="seqSet(${i},${k},'on',this)"></td>
       <td><select onchange="seqSet(${i},${k},'mode',this)"><option value="0"${w ? '' : ' selected'}>CW</option><option value="1"${w ? ' selected' : ''}>WSPR</option></select></td>
-      <td><input type="text" class="f mono" list="wsprBands" value="${mhz(centi(s.freq))}" oninput="seqSet(${i},${k},'freq',this)"></td>
+      <td style="white-space:nowrap">${w ? bandSel(i, k, centi(s.freq)) : ''}<input type="text" class="f mono" list="wsprBands" value="${mhz(centi(s.freq))}" oninput="seqSet(${i},${k},'freq',this)"></td>
       <td><select onchange="seqSet(${i},${k},'filter',this)">${fopts(s.filter)}</select></td>
       <td><input type="number" min="1" max="60" value="${w ? 2 : s.min}" ${w ? 'disabled' : ''} onchange="seqSet(${i},${k},'min',this)"></td>
       <td><input type="number" min="1" max="99" value="${s.every}" ${w ? '' : 'disabled'} onchange="seqSet(${i},${k},'every',this)"></td>

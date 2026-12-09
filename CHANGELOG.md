@@ -1,5 +1,9 @@
 # Changelog - SI5351 Beacon ESP32
 
+## 1.1.1
+- Web page: a WSPR step has a **band** choice (2200 m .. 2 m) next to the frequency; typing a frequency selects
+  the matching band. Switching a step to WSPR moves it to the nearest WSPR frequency (within 5 %).
+
 ## 1.1.0
 - Sequences: per output up to 16 steps, each CW or WSPR on its own frequency, own filter output, own length
   (CW, minutes) and optional own CW text. Steps follow UTC (minutes since 1970 modulo the round); WSPR steps are

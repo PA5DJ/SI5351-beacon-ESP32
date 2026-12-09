@@ -156,7 +156,7 @@ A sequence is a list of steps that an output runs in turn, as a **round**. Per s
 |---|---|
 | **On** | a step that is off is skipped (the round gets shorter) |
 | **Mode** | CW or WSPR |
-| **Frequency** | MHz. For WSPR: dial frequency + 1500 Hz, e.g. 14.097100 (the list offers the WSPR frequencies) |
+| **Band / frequency** | MHz. A WSPR step has a band choice that sets the WSPR frequency (dial + 1500 Hz, e.g. 20 m = 14.097100); a frequency can also be typed |
 | **Filter** | filter output switched on during this step (- = none) |
 | **Minutes** | length of a CW step. A WSPR step is always one 2 minute slot |
 | **WSPR 1 in** | WSPR: send in 1 of N rounds (1 = every round); in the other rounds the step is silent |
