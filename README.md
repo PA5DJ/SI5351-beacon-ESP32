@@ -98,7 +98,7 @@ something is not stored yet).
 
 | Tab | What |
 |---|---|
-| **CLK0 .. CLK2** | live view, the sequence, and the output's CW settings |
+| **CLK0 .. CLK2** | four frames: *Now on CLKn* (live view), *Output* (on / off, drive), *Sequence*, *CW settings* |
 | **WSPR message** | call, locator, power; locator from the GPS |
 | **Filters** | port expander, names and test of the filter outputs |
 | **Reference / calibration** | crystal frequency, load capacitance, correction in ppb, calibration helper |
@@ -106,9 +106,12 @@ something is not stored yet).
 | **WiFi** | network, access point, host name, page password |
 | **System** | store / back to stored / factory settings, profiles (export / import), firmware update, terminal |
 
-### An output without a sequence: CW all the time
+### Output and CW settings
 
-With no steps the output is a plain CW beacon on *Frequency without sequence*, just like the Nano version.
+The frame **Output CLKn** switches the output on or off and sets its drive (2..8 mA); that holds for every step,
+CW and WSPR. The frame **CW settings CLKn** is only for CW: the CW steps of the sequence use it (a step can have
+its own text), and an output **without steps** is a plain CW beacon on *Frequency without sequence*, just like the
+Nano version. Each frame has its own *Send* button and sends only its own settings.
 
 ![CLK1: plain CW beacon on 6 m](docs/images/clk1-cw.png)
 

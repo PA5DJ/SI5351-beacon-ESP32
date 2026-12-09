@@ -1,5 +1,10 @@
 # Changelog - SI5351 Beacon ESP32
 
+## 1.1.2
+- Web page: the output tabs have a separate *Output* frame (on / off, drive: for every step) and a *CW settings*
+  frame (only for CW steps and for CW without sequence). Each frame sends only its own settings. The frequency
+  without sequence says when it is not used because the sequence has steps.
+
 ## 1.1.1
 - Web page: a WSPR step has a **band** choice (2200 m .. 2 m) next to the frequency; typing a frequency selects
   the matching band. Switching a step to WSPR moves it to the nearest WSPR frequency (within 5 %).

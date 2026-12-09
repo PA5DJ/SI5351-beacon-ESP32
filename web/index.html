@@ -405,10 +405,19 @@ function buildOutputs() {
     </div>
 
     <div class="card">
+      <h2>Output CLK${i}</h2>
+      <div class="grid">
+        <label for="en${i}">Output on</label><span><input type="checkbox" id="en${i}"></span><span class="hint">off: CLK${i} sends nothing, whatever the sequence says</span>
+        <label for="drive${i}">Output drive</label><select id="drive${i}">${drv}</select><span class="hint">into 50 ohm, for every step (CW and WSPR)</span>
+      </div>
+      <div class="row"><button class="primary" onclick="sendOut(${i})">Send output settings</button></div>
+    </div>
+
+    <div class="card">
       <h2>Sequence <span class="hint" id="seqInfo${i}"></span></h2>
       <p class="hint">Steps run in turn, each on its own frequency, CW or WSPR, with its own filter output. With the time set
       the sequence follows UTC (the same on every restart); without it, CW steps run on a timer and WSPR steps are skipped.
-      No steps: CW on the frequency below, all the time. One step: that step all the time.</p>
+      No steps: CW on the frequency in the CW settings below, all the time. One step: that step all the time.</p>
       <div class="tbl"><table class="seq">
         <thead><tr><th>#</th><th>On</th><th>Mode</th><th>Band / frequency (MHz)</th><th>Filter</th><th>Minutes</th><th>WSPR 1 in</th><th>Spread Hz</th><th>Own CW text (empty = output text)</th><th>Starts</th><th></th></tr></thead>
         <tbody id="seq${i}"></tbody>
@@ -421,10 +430,11 @@ function buildOutputs() {
     </div>
 
     <div class="card">
-      <h2><label><input type="checkbox" id="en${i}"> Output CLK${i} on</label></h2>
+      <h2>CW settings CLK${i}</h2>
+      <p class="hint">Used by the CW steps of the sequence (a step can have its own text), and without steps: CW on the
+      frequency below, all the time. WSPR steps do not use these settings.</p>
       <div class="grid">
         <label for="freq${i}">Frequency without sequence</label><input type="text" id="freq${i}" oninput="cwPreview(${i})"><span class="hint mono" id="freqHz${i}"></span>
-        <label for="drive${i}">Output drive</label><select id="drive${i}">${drv}</select><span class="hint">into 50 ohm, for CW and WSPR</span>
         <label for="mode${i}">CW keying</label><select id="mode${i}" onchange="cwPreview(${i})"><option value="0">FSK (F1A) - mark / space</option><option value="1">On / off (A1A)</option></select>
           <span class="hint">FSK: the carrier is always on, mark and space are two frequencies.</span>
         <label for="shift${i}">Shift (space - mark), Hz</label><input type="number" id="shift${i}" step="0.01" min="-100000" max="100000"><span class="hint" id="shiftHint${i}">e.g. -250</span>
@@ -436,7 +446,7 @@ function buildOutputs() {
         <label>Morse</label><div class="morse" id="morse${i}" style="grid-column: span 2"></div>
         <span></span><span class="hint" id="round${i}" style="grid-column: span 2"></span>
       </div>
-      <div class="row"><button class="primary" onclick="sendCw(${i})">Send CLK${i} settings to beacon</button></div>
+      <div class="row"><button class="primary" onclick="sendCw(${i})">Send CW settings</button></div>
     </div>
   </section>`;
   }
@@ -517,7 +527,7 @@ function saveBtn(unsaved) {
 
 function cwPreview(i) {
   const f = parseFreq($('freq' + i).value);
-  $('freqHz' + i).textContent = f === null ? 'e.g. 10.368 (MHz), 136.5k, 10368000 Hz' : hzStr(f) + ' (CW, when there is no sequence)';
+  $('freqHz' + i).textContent = f === null ? 'e.g. 10.368 (MHz), 136.5k, 10368000 Hz' : hzStr(f) + (SEQ[i] && SEQ[i].length ? ' - not used now: the sequence has steps' : ' - CW all the time (no sequence)');
   const ook = $('mode' + i).value === '1';
   $('shift' + i).disabled = ook;
   $('shiftHint' + i).textContent = ook ? 'not used with on / off keying' : 'e.g. -250';
@@ -615,11 +625,12 @@ function renderSeq(i) {
       <td class="hint mono">${start === null ? '-' : '+' + start + ' min'}${tm.mis === k ? ' <span class="badge warn">odd</span>' : ''}</td>
       <td style="white-space:nowrap"><button class="small" title="Up" onclick="seqMove(${i},${k},-1)">&uarr;</button><button class="small" title="Down" onclick="seqMove(${i},${k},1)">&darr;</button><button class="small" title="Duplicate" onclick="seqDup(${i},${k})">&#x29C9;</button><button class="small" title="Remove" onclick="seqDel(${i},${k})">&times;</button></td>
     </tr>`;
-  }).join('') || `<tr><td colspan="11" class="hint">No steps: CW on the frequency of the output settings below.</td></tr>`;
+  }).join('') || `<tr><td colspan="11" class="hint">No steps: CW on the frequency in the CW settings below.</td></tr>`;
   seqInfo(i);
 }
 function seqInfo(i) {
   const tm = seqTiming(i);
+  cwPreview(i);
   $('seqInfo' + i).textContent = SEQ[i].length ? `- ${SEQ[i].length} steps, ${tm.on} on, one round ${tm.cyc} min` : '';
   let w = '';
   if (tm.mis >= 0) w = `<span class="bad">Step ${tm.mis + 1} (WSPR) does not start on an even minute${tm.cyc & 1 ? ' (the round is an odd number of minutes)' : ''}: it will stay silent. Make the steps before it add up to an even number.</span> `;
@@ -641,16 +652,26 @@ async function sendSeq(i) {
 }
 
 // ---------------------------------------------------------------- forms -> beacon
+// BCN carries both cards: each card sends its own fields and the beacon's current values of the other card
+function bcnLine(i, en, drive, cw) {
+  return `BCN ${i} ${en} ${cw.mode} ${cw.freq} ${cw.shift} ${drive} ${cw.wpm} ${cw.carrier} ${cw.pause}`;
+}
+async function sendOut(i) {
+  const r = await cmd(bcnLine(i, $('en' + i).checked ? 1 : 0, $('drive' + i).value, S.b[i]));
+  const e = errOf(r);
+  toast(e.length ? 'CLK' + i + ': ' + e[0] : 'CLK' + i + (($('en' + i).checked) ? ' on' : ' off'));
+  await loadState();
+}
 async function sendCw(i) {
   const f = parseFreq($('freq' + i).value);
   if (f === null || f < 8000 || f > 200e6) { toast('Frequency: 8 kHz .. 200 MHz'); return; }
-  const shift = Math.round((+$('shift' + i).value || 0) * 100);
-  const c = `BCN ${i} ${$('en' + i).checked ? 1 : 0} ${$('mode' + i).value} ${Math.round(f * 100)} ${shift} ${$('drive' + i).value} ` +
-    `${Math.min(60, Math.max(5, +$('wpm' + i).value || 12))} ${+$('car' + i).value || 0} ${+$('pau' + i).value || 0}`;
+  const cw = {
+    mode: $('mode' + i).value, freq: Math.round(f * 100), shift: Math.round((+$('shift' + i).value || 0) * 100),
+    wpm: Math.min(60, Math.max(5, +$('wpm' + i).value || 12)), carrier: +$('car' + i).value || 0, pause: +$('pau' + i).value || 0 };
   const text = clean($('text' + i).value).slice(0, S.textMax);
-  const r = await cmd(c + '\nTEXT ' + i + ' ' + text);
+  const r = await cmd(bcnLine(i, S.b[i].en ? 1 : 0, S.b[i].drive, cw) + '\nTEXT ' + i + ' ' + text);
   const e = errOf(r);
-  toast(e.length ? 'CLK' + i + ': ' + e[0] : 'CLK' + i + ' sent');
+  toast(e.length ? 'CLK' + i + ': ' + e[0] : 'CLK' + i + ' CW settings sent');
   await loadState();
 }
 
