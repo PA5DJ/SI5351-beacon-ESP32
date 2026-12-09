@@ -73,14 +73,13 @@
   <text x="385" y="118" class="s">WROOM-32, USB 38400 baud</text>
   <text x="372" y="160" class="pin">GPIO21  SDA</text>
   <text x="372" y="190" class="pin">GPIO22  SCL</text>
-  <text x="372" y="230" class="pin">3V3 / GND -&gt; modules</text>
-  <text x="372" y="290" class="pin">GPIO2   on-board LED</text>
-  <text x="372" y="330" class="s">WiFi: own network or</text>
-  <text x="372" y="347" class="s">access point SI5351-Beacon-xxxx</text>
-  <text x="372" y="364" class="s">web page http://192.168.4.1</text>
-  <text x="372" y="381" class="s">or http://si5351-beacon.local</text>
-  <text x="485" y="160" class="pin" text-anchor="start"></text>
-  <text x="482" y="440" class="pin">GPIO16 RX</text>
+  <text x="372" y="212" class="pin">3V3 / GND -&gt; modules</text>
+  <text x="372" y="330" class="pin">GPIO2   on-board LED</text>
+  <text x="372" y="368" class="s">WiFi: own network or</text>
+  <text x="372" y="385" class="s">access point SI5351-Beacon-xxxx</text>
+  <text x="372" y="402" class="s">web page http://192.168.4.1</text>
+  <text x="372" y="419" class="s">or http://si5351-beacon.local</text>
+    <text x="482" y="440" class="pin">GPIO16 RX</text>
   <text x="482" y="465" class="pin">GPIO4  PPS</text>
   <text x="472" y="250" class="pin">GPIO25 KEY0</text>
   <text x="472" y="272" class="pin">GPIO26 KEY1</text>
