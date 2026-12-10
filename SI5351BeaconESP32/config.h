@@ -5,7 +5,7 @@
 #include <Arduino.h>
 
 #define FW_NAME     "SI5351-BEACON"     // same name as the Nano firmware: the Windows program works too
-#define FW_VERSION  "1.1.5"
+#define FW_VERSION  "1.2.0"
 #define FW_AUTHOR   "Bjorn Pasteuning PA5DJ - www.ham4life.com - www.pa5dj.nl"
 #define FW_VARIANT  "ESP32"
 
@@ -30,8 +30,13 @@
 #define MODE_OOK    1
 #define STEP_CW     0       // what a sequence step sends
 #define STEP_WSPR   1
+#define STEP_RTTY   2       // 45.45 baud, 170 Hz shift (space below mark)
+#define STEP_FT8    3
+#define STEP_FT4    4
+#define STEP_PI4    5
+#define NMODE       6
 #define NSTEP       16      // steps per output
-#define STEP_TEXT   64      // own CW text of a step
+#define STEP_TEXT   64      // own text of a step (CW / RTTY text, FT8 / FT4 / PI4 message)
 
 // ---- filter outputs: I2C port expander (PCF8574: 8, MCP23017: 16 outputs) --------
 #define FILT_NONE     0

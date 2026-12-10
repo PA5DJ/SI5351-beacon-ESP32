@@ -1,5 +1,16 @@
 # Changelog - SI5351 Beacon ESP32
 
+## 1.2.0
+- New step modes: **RTTY** (45.45 baud, 170 Hz shift, ITA2, 1.5 stop bits), **FT8** and **FT4** (standard message
+  or free text, empty = `CQ call locator`; same tones as WSJT-X, decoded by WSJT-X from audio of them) and **PI4**
+  (PI4 + CW identification + carrier every minute, as rudius.net/oz2m/ngnb/pi4.htm).
+- WSPR, FT8, FT4 and PI4 share one time slot engine: the symbol follows from the UTC time in the slot.
+  "1 in N slots" works for FT8 / FT4 / PI4 too (slot number modulo N, 2 = every other slot).
+- Page: mode choice per step, band choice with the FT8 / FT4 dial frequencies, hold buttons per tone, live view of
+  the symbol / message / RTTY character, spot links to PSK Reporter for FT8 / FT4 / PI4 and RBN for RTTY.
+- Protocol: `SEQ` modes `RTTY FT8 FT4 PI4`, `ACT` gives the mode number, `KEY` holds up to 8 tones, `SYM?` shows
+  the tones of a message, `ERR MSG` for a message that cannot be encoded.
+
 ## 1.1.5
 - Spot links: per sequence step and in the *Now on CLKn* line, a link to the Reverse Beacon Network (CW) or
   WSPRnet (WSPR) with the call of the WSPR message and the band of the step filled in.

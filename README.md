@@ -3,8 +3,8 @@
 Built by **Björn Pasteuning PA5DJ** - [www.ham4life.com](https://www.ham4life.com) - [www.pa5dj.nl](https://www.pa5dj.nl)
 
 Up to **three beacons** on CLK0..CLK2 of a Si5351A, run by an **ESP32 DevKit** and set up from a **web page**
-on your phone or PC. Each output runs a **sequence** of up to 16 steps: every step is **CW or WSPR** on its own
-frequency, and switches its own **filter output** (relay board on an I2C port expander). Time comes from GPS,
+on your phone or PC. Each output runs a **sequence** of up to 16 steps: every step is **CW, WSPR, RTTY, FT8, FT4
+or PI4** on its own frequency, and switches its own **filter output** (relay board on an I2C port expander). Time comes from GPS,
 NTP and / or a DS3231 RTC; after power-up the beacon sends stand-alone.
 
 ![CLK0 with a five-step WSPR / CW sequence, WSPR on the air](docs/images/clk0-sequence.png)
@@ -20,6 +20,7 @@ program). The USB protocol is the same, so the Windows program works with the ES
 - [First start: WiFi](#first-start-wifi)
 - [The web page](#the-web-page)
 - [Sequences](#sequences)
+- [Modes](#modes)
 - [Filter outputs](#filter-outputs)
 - [Examples](#examples)
 - [USB serial protocol](#usb-serial-protocol)
@@ -33,7 +34,9 @@ program). The USB protocol is the same, so the Windows program works with the ES
 - **CW**: FSK (F1A, mark / space) or on / off keying, 5..60 WPM, long carrier and pause per round, prosigns (`<AR>`).
 - **WSPR** (call, 4 character locator, dBm), encoded in the ESP32, tones to 0.01 Hz, 1-in-N slots and random
   spread, locator from the GPS if you want.
-- **Sequences**: per output up to 16 steps, CW and WSPR mixed, UTC aligned (same place after a restart,
+- **RTTY** 45.45 baud, 170 Hz shift (ITA2), **FT8** and **FT4** (standard message or free text, encoded as WSJT-X does),
+  **PI4** (the IARU R1 beacon mode: PI4, CW ID and carrier every minute).
+- **Sequences**: per output up to 16 steps, all modes mixed, UTC aligned (same place after a restart,
   several beacons in step).
 - **Filter outputs**: PCF8574 (8) or MCP23017 (16) port expander, active low / high, settle time, names, test buttons.
 - **Live view**: active step, the character being sent, WSPR symbol and tone, countdown to the next step.
@@ -49,7 +52,7 @@ program). The USB protocol is the same, so the Windows program works with the ES
 | ESP32 pin | To | Notes |
 |---|---|---|
 | GPIO21 / GPIO22 | SDA / SCL | Si5351 (0x60), DS3231 RTC (0x68) and the port expander (0x20..0x27) share the bus, 400 kHz |
-| GPIO25 / 26 / 27 | KEY / PTT CLK0 / 1 / 2 | 3.3 V, high while the output sends (CW mark or WSPR transmission) |
+| GPIO25 / 26 / 27 | KEY / PTT CLK0 / 1 / 2 | 3.3 V, high while the output sends (CW mark, RTTY, the WSPR / FT8 / FT4 / PI4 slot) |
 | GPIO16 | GPS TX | NMEA, 9600 baud by default |
 | GPIO17 | GPS RX | not needed |
 | GPIO4 | GPS PPS | optional: time to well under 1 ms |
@@ -170,13 +173,13 @@ A sequence is a list of steps that an output runs in turn, as a **round**. Per s
 | Column | Meaning |
 |---|---|
 | **On** | a step that is off is skipped (the round gets shorter) |
-| **Mode** | CW or WSPR |
-| **Band / frequency** | MHz. A WSPR step has a band choice that sets the WSPR frequency (dial + 1500 Hz, e.g. 20 m = 14.097100); a frequency can also be typed |
+| **Mode** | CW, WSPR, RTTY, FT8, FT4 or PI4 (see [Modes](#modes)) |
+| **Band / frequency** | MHz. WSPR, FT8 and FT4 steps have a band choice: WSPR sets the WSPR frequency (dial + 1500 Hz, e.g. 20 m = 14.097100), FT8 / FT4 the dial frequency + 1500 Hz (20 m FT8 = 14.075500); a frequency can also be typed |
 | **Filter** | filter output switched on during this step (- = none) |
-| **Minutes** | length of a CW step. A WSPR step is always one 2 minute slot |
-| **WSPR 1 in** | WSPR: send in 1 of N rounds (1 = every round); in the other rounds the step is silent |
+| **Minutes** | length of the step. A WSPR step is always one 2 minute slot |
+| **1 in N slots** | WSPR: send in 1 of N slots, at random (1 = every slot). FT8 / FT4 / PI4: send in the slots whose number is a multiple of N (2 = every other slot: FT8 at :00 and :30) |
 | **Spread Hz** | WSPR: random offset of up to ± this many Hz per transmission (0 = exactly on the frequency) |
-| **Own CW text** | CW: text for this step; empty = the output's CW text |
+| **Own text / message** | CW / RTTY: text for this step (empty = the output's CW text). FT8 / FT4: the message (empty = `CQ call locator`). PI4: the message, up to 8 characters (empty = the call) |
 | **Starts** | minute in the round at which the step starts |
 
 - **Add step**, the arrows (move up / down), duplicate and remove change the list on the page;
@@ -188,12 +191,37 @@ A sequence is a list of steps that an output runs in turn, as a **round**. Per s
   minutes, and the whole round too. The page marks a step that does not with **odd** and a warning; such a step
   stays silent in the rounds where it would start on an odd minute. The **Fix** button next to the warning
   lengthens CW steps by the fewest minutes that make it right (e.g. a CW step of 1 -> 2 min), then send the sequence.
-- Without valid time CW steps run on the beacon's own timer, WSPR steps are silent.
+- Without valid time CW and RTTY steps run on the beacon's own timer; WSPR, FT8, FT4 and PI4 steps are silent.
 - On every step change: output off, filter relays switched, **settle time**, new frequency, start.
-- *Hold* (mark / space / a WSPR tone) keeps the output on the current step until *Run*.
+- *Hold* (mark / space / a tone) keeps the output on the current step until *Run*.
 - **Spot links**: every step, and the *Now on CLKn* line, has a link to the spots of your call (from *WSPR message*)
-  on that band: **RBN** ([Reverse Beacon Network](https://www.reversebeacon.net), last 24 hours) for CW,
-  **WSPRnet** ([wsprnet.org](https://www.wsprnet.org) spot database) for WSPR.
+  on that band: **RBN** ([Reverse Beacon Network](https://www.reversebeacon.net), last 24 hours) for CW and RTTY,
+  **WSPRnet** ([wsprnet.org](https://www.wsprnet.org) spot database) for WSPR, **PSK Reporter**
+  ([pskreporter.info](https://pskreporter.info), map, last 24 hours) for FT8, FT4 and PI4.
+
+## Modes
+
+| Mode | On the air | Frequency of the step | Time |
+|---|---|---|---|
+| **CW** | FSK (mark / space) or on / off, the output's CW settings | mark | own timer without time |
+| **RTTY** | 45.45 baud, 170 Hz shift (space below mark), ITA2 with 1.5 stop bits; a round is 1 s mark, CR LF, the text, CR LF, then the CW settings' pause with the output off | mark | own timer without time |
+| **WSPR** | 4-FSK, 162 symbols of 0.683 s, from 1 s into the even minute | centre (tone 1.5) | 2 minute slots |
+| **FT8** | 8-FSK, 6.25 Hz, 79 symbols of 0.16 s, from 0.5 s into the slot | tone 0 (dial + audio, the Tx frequency of WSJT-X) | 15 s slots |
+| **FT4** | 4-FSK, 20.83 Hz, 105 symbols of 48 ms (with the ramp symbols), from 0.5 s into the slot | tone 0 | 7.5 s slots |
+| **PI4** | 4-FSK, 234.375 Hz, 146 symbols of 0.1667 s from 0 s, CW identification (call + locator, 12 WPM, from 25 s), carrier until 59.5 s | nominal (carrier) frequency; tones -117.1875 .. +585.9375 Hz | every minute |
+
+- **FT8 / FT4 messages**: a standard message - `CQ PA5DJ JO22`, `CQ DX PA5DJ JO22`, `CQ 123 PA5DJ JO22`, `PA5DJ K1ABC RR73`,
+  calls with `/P` or `/R` - or free text of up to 13 characters (`0-9 A-Z + - . / ?` and space), e.g. `PA5DJ BEACON`.
+  The encoding (77 bit message, CRC-14, LDPC (174,91), Costas sync; FT4 with its scrambling vector) gives the same
+  tones as WSJT-X's `ft8code`, and audio made from them decodes in WSJT-X (`jt9`) as FT8 and FT4. Calls that do not
+  fit a standard message (e.g. `PA5DJ/MM`) are not supported; the page says so when the step is sent (`ERR MSG`).
+- The tones are plain FSK (no Gaussian shaping as in WSJT-X): decoders take it fine, the signal is a little wider.
+- **PI4** follows [rudius.net/oz2m/ngnb/pi4.htm](https://www.rudius.net/oz2m/ngnb/pi4.htm) (checked against its OZ7IGY
+  example). The CW part uses the output's CW keying: FSK with its shift (PI4 suggests -250 Hz below 1 GHz) or on / off.
+  Give a PI4 step a whole number of minutes.
+- The call and locator of *WSPR message* are the standard FT8 / FT4 message, the PI4 message and the PI4 CW
+  identification (the locator as typed, 6 characters, or from the GPS).
+- `SYM? FT8|FT4|PI4 message` shows the tones of a message (one digit per symbol).
 
 ## Filter outputs
 
@@ -287,7 +315,26 @@ SEQ 0
 The CW step is 3 minutes, so the WSPR step starts at +3 and the round is 5 minutes. `SEQ 0` answers
 `SEQ 0 2 5 1`: step **1** is misaligned, and the page marks it *odd*. Make the CW step 2 or 4 minutes.
 
-### 5. Calibrate
+### 5. FT8, FT4, RTTY and PI4
+
+CLK2 in the [mock server](#working-on-the-page-without-hardware): a 6 minute round on 20 m and a PI4 beacon on 2 m.
+
+```
+SEQ 2 CLEAR
+SEQ 2 ADD 1 FT8 1407550000 3 2 2 0
+SEQ 2 ADD 1 FT4 1408150000 3 1 1 0 PA5DJ BEACON
+SEQ 2 ADD 1 RTTY 1408500000 3 1 1 0
+SEQ 2 ADD 1 PI4 14447100000 0 2 1 0
+```
+
+- Step 1: FT8 `CQ PA5DJ JO22` (from *WSPR message*) on 14.074 MHz dial + 1500 Hz, every other 15 s slot, for 2 minutes.
+- Step 2: FT4 free text `PA5DJ BEACON` in every 7.5 s slot for a minute.
+- Step 3: RTTY with the output's CW text on 14.085 MHz (mark).
+- Step 4: PI4 `PA5DJ` + CW `PA5DJ JO22LO` + carrier on 144.471 MHz, for 2 minutes.
+
+![CLK2: FT8, FT4, RTTY and PI4](docs/images/clk2-digital.png)
+
+### 6. Calibrate
 
 1. Tab *Reference / calibration*, card *Calibration*: choose the output and *Hold*. It sends a steady carrier
    (CW: mark, WSPR: tone 0) and the sequence stays on this step.
@@ -302,10 +349,12 @@ everything. The ID line ends in `ESP32`. Added for the ESP32:
 
 | Command | Answer / effect |
 |---|---|
-| `SEQ n` | `SEQ n count roundMin misalignedStep(-1 = none)` and per step `STP n k on CW\|WSPR freq filter minutes every spread text` |
-| `SEQ n ADD on CW\|WSPR freq filter minutes every spread [text]` | add a step (freq in 0.01 Hz, filter 0 = none, text = rest of the line) |
+| `SEQ n` | `SEQ n count roundMin misalignedStep(-1 = none)` and per step `STP n k on mode freq filter minutes every spread text` |
+| `SEQ n ADD on mode freq filter minutes every spread [text]` | add a step: mode `CW` `WSPR` `RTTY` `FT8` `FT4` `PI4` (or 0..5), freq in 0.01 Hz, filter 0 = none, text = rest of the line (`ERR MSG`: a FT8 / FT4 / PI4 message that cannot be encoded) |
 | `SEQ n SET k ...` / `DEL k` / `MOVE k j` / `CLEAR` | change, remove, move, remove all (k from 0) |
-| `STEP?` | per output `ACT n step wspr freq filter pending skip secondsLeft timed` (step -1 = no sequence, -2 = nothing) |
+| `STEP?` | per output `ACT n step mode freq filter pending skip secondsLeft timed` (step -1 = no sequence, -2 = nothing; mode 0..5 as above) |
+| `KEY n v` | CW / RTTY: 0 run, 1 hold mark, 2 hold space. WSPR / FT8 / FT4 / PI4: 0 run, 1..N hold tone 0..N-1, N+1 send in the next slot (N = 4, FT8 8) |
+| `SYM? FT8\|FT4\|PI4 message` | `SYM` and the tones, one digit per symbol (`ERR MSG`: cannot be encoded) |
 | `FILT type addr activeLow settleMs` | port expander: type 0 none, 1 PCF8574, 2 MCP23017; addr 32..39 (0x20..0x27) |
 | `FILT?` | `FILT type addr activeLow settle found mask` |
 | `FSCAN?` | addresses 32..39 that answer |
@@ -334,7 +383,8 @@ API; `--at` starts its UTC clock at a fixed time (the screenshots in this README
 | File | What |
 |---|---|
 | `SI5351BeaconESP32/SI5351BeaconESP32.ino` | setup / loop: serial, web, WiFi, time |
-| `SI5351BeaconESP32/beacon.cpp` | Si5351 registers (AN619), keyer task (1 ms): sequences, CW, WSPR, filter outputs; WSPR encoding |
+| `SI5351BeaconESP32/beacon.cpp` | Si5351 registers (AN619), keyer task (1 ms): sequences, CW, RTTY, the time slot modes, filter outputs; WSPR encoding |
+| `SI5351BeaconESP32/digimodes.cpp` | FT8 / FT4 (77 bit message, CRC, LDPC), PI4 and RTTY (ITA2) encoders |
 | `SI5351BeaconESP32/commands.cpp` | text protocol (USB and the page's terminal) |
 | `SI5351BeaconESP32/web.cpp` | web server and JSON API |
 | `SI5351BeaconESP32/net.cpp` | WiFi, access point fallback, captive DNS, mDNS |

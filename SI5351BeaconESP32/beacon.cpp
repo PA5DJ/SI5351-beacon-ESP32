@@ -14,7 +14,11 @@
 //  writes. Web server, WiFi, GPS and serial run elsewhere and only take the
 //  lock to change things.
 //
-//  Sequence: every output can have up to NSTEP steps, each CW or WSPR on its own
+//  Modes: CW and RTTY are keyed by the 1 ms state machines (mark / space precomputed);
+//  WSPR, FT8, FT4 and PI4 are sent in UTC time slots, the symbol to send follows
+//  from the time in the slot (the tones are precomputed register sets as well).
+//
+//  Sequence: every output can have up to NSTEP steps, each in its own mode on its own
 //  frequency with its own filter output. With the time set the steps follow
 //  UTC (minutes since 1970 modulo the length of the sequence: restart-proof and
 //  the same on every beacon), a WSPR step is one 2 minute slot and must start on
@@ -24,6 +28,7 @@
 // ============================================================================
 #include "beacon.h"
 #include "timesrc.h"
+#include "digimodes.h"
 #include <Wire.h>
 #include <sys/time.h>
 
@@ -56,6 +61,8 @@ bool wmsgOk = false;
 bool wmsgDirty = false;
 char wlocUsed[5] = "";
 uint8_t wsym[162];
+char digText[NB][48];
+static uint8_t dsym[NB][PI4_SYMS];   // FT8 / FT4 / PI4 tones of each output
 
 bool deviceFound = false;
 uint16_t keyErrors = 0;
@@ -303,23 +310,24 @@ static void bestFrac(uint64_t x, uint64_t y, uint32_t *pb, uint32_t *pc)
   *pc = (uint32_t)k1;
 }
 
-// WSPR tone frequencies in 0.01 Hz / 512: the tone spacing 12000 / 8192 Hz is exact.
+// Tone frequencies in 0.01 Hz / k, so that the spacing is exact: WSPR k = 512 (12000 / 8192 Hz),
+// FT4 k = 3 (12000 / 576 Hz), PI4 k = 4 (234.375 Hz), FT8 k = 1 (6.25 Hz).
 #define TONE_U 37500UL
 
-static bool planTone(uint64_t fu, uint8_t pllB, uint8_t r, uint8_t *regs)
+static bool planTone(uint64_t fu, uint32_t k, uint8_t pllB, uint8_t r, uint8_t *regs)
 {
   uint64_t num, den;
   uint32_t lo, hi;
   if (pllB)
   {
     num = fu * r;
-    den = xtalAct << 9;
+    den = xtalAct * k;
     lo = 15; hi = 90;
-    if ((num >> 9) < VCO_MIN || (num >> 9) > VCO_MAX) return false;
+    if (num / k < VCO_MIN || num / k > VCO_MAX) return false;
   }
   else
   {
-    num = fpllA << 9;
+    num = fpllA * k;
     den = fu << r;
     lo = 8; hi = 2048;
   }
@@ -386,8 +394,22 @@ static void applyTone(uint8_t i, uint8_t t)
   else i2cErr = before;
 }
 
+static void outputOn(uint8_t i, bool on)
+{
+  if (on) oeShadow &= ~(1 << i); else oeShadow |= (1 << i);
+  siWrite1(R_OE, oeShadow);
+}
+
 static void applyKey(uint8_t i, uint8_t k)
 {
+  if (act[i].mode == STEP_RTTY)
+  {
+    // RTTY: mark / space, 2 = output off (pause)
+    if (k < 2) applyTone(i, k ? T_MARK : T_SPACE);
+    if ((k < 2) != !(oeShadow & (1 << i))) outputOn(i, k < 2);
+    setKeyPins(i, k < 2);
+    return;
+  }
   uint8_t before = i2cErr;
   i2cErr = 0;
   if (cfg.b[i].mode == MODE_OOK)
@@ -405,17 +427,14 @@ static void applyKey(uint8_t i, uint8_t k)
   setKeyPins(i, k);
 }
 
-static void wsprOutput(uint8_t i, bool on)
+static void digStop(uint8_t i)
 {
-  if (on) oeShadow &= ~(1 << i); else oeShadow |= (1 << i);
-  siWrite1(R_OE, oeShadow);
-  setKeyPins(i, on);
-}
-
-static void wsprStop(uint8_t i)
-{
-  wrun[i].state = 0;
-  wsprOutput(i, false);
+  WRun &w = wrun[i];
+  w.state = 0;
+  w.on = 0;
+  w.tone = 0xFF;
+  outputOn(i, false);
+  setKeyPins(i, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -525,16 +544,155 @@ void wsprLocatorChanged()
   if (cfg.locGps) wmsgDirty = true;
 }
 
-static bool wsprTones(uint8_t i, int16_t offs)
+// ---------------------------------------------------------------------------
+//  Time slot modes: WSPR, FT8, FT4, PI4
+// ---------------------------------------------------------------------------
+
+struct DigDef
+{
+  uint32_t slotMs;    // slot length
+  uint16_t startMs;   // the first symbol starts this long after the slot start
+  uint16_t nsym;
+  uint16_t symN, symD;  // symbol length symN / symD ms
+  uint8_t  ntone;
+};
+
+static const DigDef *digDef(uint8_t mode)
+{
+  static const DigDef d[4] =
+  {
+    { 120000, 1000, 162, 2048, 3, 4 },    // WSPR: 8192 / 12000 s
+    { 15000, 500, FT8_SYMS, 160, 1, 8 },  // FT8
+    { 7500, 500, FT4_SYMS, 48, 1, 4 },    // FT4: 576 / 12000 s, ramp symbols included
+    { 60000, 0, PI4_SYMS, 500, 3, 4 },    // PI4: 2000 / 12000 s, then CW and carrier
+  };
+  switch (mode)
+  {
+    case STEP_WSPR: return &d[0];
+    case STEP_FT8: return &d[1];
+    case STEP_FT4: return &d[2];
+    case STEP_PI4: return &d[3];
+  }
+  return nullptr;
+}
+
+uint8_t actTones(uint8_t i)
+{
+  const DigDef *d = act[i].dig ? digDef(act[i].mode) : nullptr;
+  return d ? d->ntone : 0;
+}
+
+const char *modeName(uint8_t m)
+{
+  static const char *const n[NMODE] = { "CW", "WSPR", "RTTY", "FT8", "FT4", "PI4" };
+  return m < NMODE ? n[m] : "?";
+}
+
+int8_t modeOf(const char *name)
+{
+  for (uint8_t m = 0; m < NMODE; m++)
+    if (!strcmp(name, modeName(m)) || (name[0] == '0' + m && !name[1])) return (int8_t)m;
+  return -1;
+}
+
+// The message of a FT8 / FT4 / PI4 step: its own text, else "CQ call locator" (FT8 / FT4) or the call (PI4).
+void digMessage(uint8_t i, uint8_t mode, const char *text, char *out)
+{
+  (void)i;
+  if (text && text[0]) { strncpy(out, text, STEP_TEXT); out[STEP_TEXT] = 0; return; }
+  if (mode == STEP_PI4) { strncpy(out, cfg.call, CALL_MAX); out[CALL_MAX] = 0; return; }
+  char loc[5];
+  memcpy(loc, wsprLocator(), 4);
+  loc[4] = 0;
+  snprintf(out, STEP_TEXT + 1, "CQ %s %s", cfg.call, loc);
+}
+
+bool stepTextOk(uint8_t mode, const char *text)
+{
+  if (!text[0]) return true;
+  uint8_t t[PI4_SYMS];
+  if (mode == STEP_FT8 || mode == STEP_FT4) return ftxEncode(text, mode == STEP_FT4, t) != 0;
+  if (mode == STEP_PI4) return pi4MsgOk(text);
+  for (const char *p = text; *p; p++) if (!textCharOk(*p)) return false;
+  return true;
+}
+
+// Encode the message of output i (at the slot start: the call or the GPS locator may have changed).
+static bool digPrepare(uint8_t i)
+{
+  WRun &w = wrun[i];
+  const Act &a = act[i];
+  w.ok = 0;
+  if (a.mode == STEP_WSPR)
+  {
+    w.tones = wsym;
+    w.nsym = 162;
+    w.ok = wmsgOk;
+    return w.ok;
+  }
+  char m[STEP_TEXT + 1];
+  digMessage(i, a.mode, a.step >= 0 ? cfg.b[i].step[a.step].text : "", m);
+  w.tones = dsym[i];
+  if (a.mode == STEP_PI4)
+  {
+    w.nsym = PI4_SYMS;
+    w.ok = pi4Encode(m, dsym[i]);
+    // CW identification after the PI4 part: the message and the locator
+    uint8_t n = strlen(m);
+    while (n && m[n - 1] == ' ') m[--n] = 0;
+    snprintf(digText[i], sizeof(digText[i]), "%s %s", m, cfg.locGps && gpsLocator()[0] ? gpsLocator() : cfg.loc);
+    for (char *p = digText[i]; *p; p++) if (*p >= 'a' && *p <= 'z') *p -= 32;
+  }
+  else
+  {
+    w.nsym = ftxEncode(m, a.mode == STEP_FT4, dsym[i]);
+    w.ok = w.nsym != 0;
+    strncpy(digText[i], m, sizeof(digText[i]) - 1);
+    digText[i][sizeof(digText[i]) - 1] = 0;
+  }
+  if (!w.ok) digText[i][0] = 0;
+  return w.ok;
+}
+
+// The tone frequencies of the step in 0.01 Hz / *k (offs: WSPR spread in Hz).
+static uint8_t digFreqs(uint8_t i, int16_t offs, uint64_t *fu, uint32_t *k)
+{
+  int64_t f = (int64_t)act[i].freq + (int32_t)offs * 100;
+  switch (act[i].mode)
+  {
+    case STEP_WSPR:
+      *k = 512;
+      for (uint8_t t = 0; t < 4; t++) fu[t] = (uint64_t)(f * 512 + (int32_t)(2 * t - 3) * (int32_t)TONE_U);
+      return 4;
+    case STEP_FT8:
+      *k = 1;
+      for (uint8_t t = 0; t < 8; t++) fu[t] = (uint64_t)(f + 625 * t);
+      return 8;
+    case STEP_FT4:
+      *k = 3;
+      for (uint8_t t = 0; t < 4; t++) fu[t] = (uint64_t)(3 * f + 6250 * t);
+      return 4;
+    case STEP_PI4:
+      // the step frequency is the nominal (CW carrier) frequency; tones -117.1875 .. +585.9375 Hz
+      *k = 4;
+      for (uint8_t t = 0; t < 4; t++) fu[t] = (uint64_t)(4 * f - 46875 + 93750 * t);
+      fu[PI4_MARK] = (uint64_t)(4 * f);
+      fu[PI4_SPACE] = cfg.b[i].mode == MODE_OOK ? fu[PI4_MARK] : (uint64_t)(4 * (f + cfg.b[i].shift));
+      return 6;
+  }
+  return 0;
+}
+
+static bool digTones(uint8_t i, int16_t offs)
 {
   Plan &p = plan[i];
-  int64_t fc = ((int64_t)act[i].freq + (int32_t)offs * 100) * 512;
-  for (uint8_t t = 0; t < 4; t++)
-  {
-    uint64_t fu = (uint64_t)(fc + (int32_t)(2 * t - 3) * (int32_t)TONE_U);
-    if (!planTone(fu, p.pllB, p.rdiv, p.tone[t])) return false;
-  }
-  setSpan(p, 4);
+  uint64_t fu[8];
+  uint32_t k;
+  uint8_t n = digFreqs(i, offs, fu, &k);
+  for (uint8_t t = 0; t < n; t++)
+    if (!planTone(fu[t], k, p.pllB, p.rdiv, p.tone[t])) return false;
+  p.ntone = n;
+  setSpan(p, n);
   return true;
 }
 
@@ -542,34 +700,48 @@ void wsprHold(uint8_t i, uint8_t t)
 {
   WRun &w = wrun[i];
   w.state = 0;
+  w.tone = 0xFF;
   if (t == 0xFF)
   {
     w.hold = 0;
-    wsprOutput(i, false);
+    w.on = 0;
+    outputOn(i, false);
+    setKeyPins(i, 0);
     return;
   }
-  if (w.offs) { w.offs = 0; wsprTones(i, 0); }
+  if (w.offs) { w.offs = 0; digTones(i, 0); }
   w.hold = (uint8_t)(t + 1);
   applyTone(i, t);
-  wsprOutput(i, true);
+  outputOn(i, true);
+  w.on = 1;
+  setKeyPins(i, 1);
 }
 
-static void setupWspr(uint8_t i)
+static void setupDig(uint8_t i)
 {
   Plan &p = plan[i];
-  uint64_t fc = act[i].freq;
-  uint64_t span = (uint64_t)act[i].spread * 100 + 300;
-  if (fc < FOUT_MIN + span || fc + span > FOUT_MAX) { p.state = PS_FREQ; return; }
-  uint64_t fhi = fc + span, flo = fc - span;
-  uint8_t ctrl = 0x0C | (cfg.b[i].drive & 3);
+  uint64_t fu[8];
+  uint32_t k;
   wrun[i].offs = 0;
+  uint8_t n = digFreqs(i, act[i].mode == STEP_WSPR ? (int16_t)act[i].spread : 0, fu, &k);
+  uint64_t fhi = 0, flo = ~0ULL;
+  for (uint8_t t = 0; t < n; t++) { if (fu[t] > fhi) fhi = fu[t]; if (fu[t] < flo) flo = fu[t]; }
+  fhi = fhi / k + 1;
+  flo = flo / k;
+  if (act[i].mode == STEP_WSPR && act[i].spread)      // the lowest tone with the largest negative spread
+  {
+    uint64_t s = (uint64_t)act[i].spread * 200;
+    flo = flo > s ? flo - s : 0;
+  }
+  if (!n || flo < FOUT_MIN || fhi > FOUT_MAX) { p.state = PS_FREQ; return; }
+  uint8_t ctrl = 0x0C | (cfg.b[i].drive & 3);
   if (fhi * 8 <= fpllA)
   {
     uint8_t rdiv = 0;
     while (rdiv < 7 && fpllA / (flo << rdiv) > 2047) rdiv++;
     p.rdiv = rdiv;
     p.base = R_MS0 + 8 * i;
-    if (!wsprTones(i, 0)) { p.state = PS_FREQ; return; }
+    if (!digTones(i, 0)) { p.state = PS_FREQ; return; }
     siWrite(p.base, p.tone[0], 8);
     siWrite1(R_CLK_CTRL + i, ctrl);
   }
@@ -580,10 +752,10 @@ static void setupWspr(uint8_t i)
     p.pllB = 1;
     p.base = R_PLLB;
     p.rdiv = 6;
-    if (!wsprTones(i, 0))
+    if (!digTones(i, 0))
     {
       p.rdiv = 4;
-      if (!wsprTones(i, 0)) { p.pllB = 0; p.state = PS_FREQ; return; }
+      if (!digTones(i, 0)) { p.pllB = 0; p.state = PS_FREQ; return; }
     }
     uint8_t ms[8];
     encodeDiv(ms, p.rdiv, 0, 1, 0, p.rdiv == 4);
@@ -595,55 +767,119 @@ static void setupWspr(uint8_t i)
   p.state = PS_RUN;
 }
 
-static void wsprTick()
+// Morse key at t ms into text (unit u ms): 1 down, 0 up, 2 = done (*end = length).
+static uint8_t cwAt(const char *s, uint32_t t, uint16_t u, uint32_t *end)
+{
+  uint32_t pos = 0;
+  for (; *s; s++)
+  {
+    if (*s == ' ') { pos += 4UL * u; if (t < pos) return 0; continue; }
+    uint8_t code = morseCode(*s);
+    if (code <= 1) continue;
+    while (code > 1)
+    {
+      uint32_t len = (code & 1) ? 3UL * u : u;
+      code >>= 1;
+      if (t < pos + len) return 1;
+      pos += len + u;
+      if (t < pos) return 0;
+    }
+    pos += 2UL * u;
+    if (t < pos) return 0;
+  }
+  *end = pos;
+  return 2;
+}
+
+// PI4 after the 146 symbols (IARU R1 / OZ2M): pause to 25 s, CW identification at 12 WPM,
+// 0.5 s pause, carrier until 59.5 s.
+static void pi4Tail(uint8_t i, uint32_t within, uint8_t *on, uint8_t *tone)
+{
+  *on = 0;
+  if (within < 25000 || within >= 59500) return;
+  uint32_t end = 0;
+  uint8_t k = cwAt(digText[i], within - 25000, 100, &end);
+  if (k < 2)
+  {
+    *tone = k ? PI4_MARK : PI4_SPACE;
+    *on = k || cfg.b[i].mode == MODE_FSK;
+    return;
+  }
+  if (within - 25000 < end + 500) return;
+  *on = 1;
+  *tone = PI4_MARK;
+}
+
+// Puts the output in the state of this moment of the slot; false = the transmission is over.
+static bool digRun(uint8_t i, const DigDef *d, uint32_t within)
+{
+  WRun &w = wrun[i];
+  uint8_t on = 0, tone = w.tone;
+  if (within >= d->startMs)
+  {
+    uint32_t sym = (within - d->startMs) * d->symD / d->symN;
+    if (sym < w.nsym && sym < d->nsym)
+    {
+      w.state = 2;
+      w.sym = (uint8_t)sym;
+      on = 1;
+      tone = w.tones[sym];
+    }
+    else if (act[i].mode == STEP_PI4)
+    {
+      w.state = 3;
+      pi4Tail(i, within, &on, &tone);
+    }
+    else return false;
+  }
+  if (on && tone != w.tone) { applyTone(i, tone); w.tone = tone; }
+  if (on != w.on) { w.on = on; outputOn(i, on); }
+  return true;
+}
+
+static void digTick()
 {
   if (!timeIsSet()) return;
   uint32_t now = utcMsOfDay();
-  int32_t slot = (int32_t)(now / 120000UL);
-  uint32_t within = now % 120000UL;
   bool busy = false;
   for (uint8_t i = 0; i < NB; i++)
   {
     Plan &p = plan[i];
     WRun &w = wrun[i];
-    if (!act[i].wspr || act[i].pending || act[i].skip || p.state != PS_RUN || w.hold) continue;
-    if (w.state == 2)
+    const Act &a = act[i];
+    if (!a.dig || a.pending || a.skip || p.state != PS_RUN || w.hold) continue;
+    const DigDef *d = digDef(a.mode);
+    if (!d) continue;
+    int32_t slot = (int32_t)(now / d->slotMs);
+    uint32_t within = now % d->slotMs;
+    if (w.state)
     {
-      if (slot != w.slot || within < 1000 || within - 1000 >= 110592UL) { wsprStop(i); wsprSent++; continue; }
-      uint8_t sym = (uint8_t)((within - 1000) * 3UL / 2048UL);
-      if (sym > w.sym && sym < 162) { w.sym = sym; applyTone(i, wsym[sym]); }
+      if (slot != w.slot || !digRun(i, d, within)) { bool sent = w.state >= 2; digStop(i); if (sent) wsprSent++; continue; }
       busy = true;
       continue;
     }
-    if (w.state == 1)
+    if (within < d->startMs + 200UL && w.slot != slot && timeValid())
     {
-      if (slot != w.slot) { wsprStop(i); continue; }
-      if (within >= 1000)
-      {
-        w.state = 2;
-        w.sym = 0;
-        applyTone(i, wsym[0]);
-        wsprOutput(i, true);
-      }
-      busy = true;
-      continue;
-    }
-    if (within < 900 && w.slot != slot && wmsgOk && timeValid())
-    {
-      uint8_t every = act[i].every ? act[i].every : 1;
+      uint8_t every = a.every ? a.every : 1;
       w.slot = slot;
-      if (w.force || esp_random() % every == 0)
+      bool go = a.wspr ? esp_random() % every == 0 : (uint32_t)slot % every == 0;
+      if (!w.force && !go) continue;
+      if (!digPrepare(i)) continue;
+      w.force = 0;
+      if (a.wspr)
       {
-        w.force = 0;
         int16_t offs = 0;
-        uint8_t sp = act[i].spread;
+        uint8_t sp = a.spread;
         if (sp) offs = (int16_t)(esp_random() % (2U * sp + 1)) - sp;
-        if (offs != w.offs) { w.offs = offs; wsprTones(i, offs); }
-        w.state = 1;
-        w.sym = 0;
-        setKeyPins(i, 1);
-        busy = true;
+        if (offs != w.offs) { w.offs = offs; digTones(i, offs); }
       }
+      w.state = 1;
+      w.sym = 0;
+      w.on = 0;
+      w.tone = 0xFF;
+      setKeyPins(i, 1);
+      if (!digRun(i, d, within)) digStop(i);
+      busy = true;
     }
   }
   if (wmsgDirty && !busy) wsprEncode();
@@ -653,12 +889,13 @@ static void wsprTick()
 //  Set-up
 // ---------------------------------------------------------------------------
 
-static void setupCw(uint8_t i)
+// CW (shift / on-off from the output's CW settings) and RTTY (mark, space shift lower)
+static void setupCw(uint8_t i, int32_t shift, bool ook)
 {
   Plan &p = plan[i];
   BeaconCfg &b = cfg.b[i];
   uint64_t f = act[i].freq;
-  int64_t sp = (b.mode == MODE_OOK) ? (int64_t)f : (int64_t)f + b.shift;
+  int64_t sp = ook ? (int64_t)f : (int64_t)f + shift;
   if (f < FOUT_MIN || f > FOUT_MAX || sp < (int64_t)FOUT_MIN || sp > (int64_t)FOUT_MAX)
   {
     p.state = PS_FREQ;
@@ -697,8 +934,74 @@ static void setupCw(uint8_t i)
     siWrite1(R_CLK_CTRL + i, ctrl | 0x40 | 0x20);
     siWrite1(R_PLL_RST, 0x80);
   }
+  p.ntone = 2;
   setSpan(p, 2);
   p.state = PS_RUN;
+}
+
+// RTTY: 45.45 baud (22 ms bits, 1.5 stop bits), ITA2. A round: 1 s mark, CR LF, the text, CR LF,
+// then the pause of the CW settings with the output off (no pause: straight on).
+#define RTTY_BIT 22
+
+static char rttyChar(const char *text, uint8_t pos)
+{
+  static const char crlf[] = "\r\n";
+  uint8_t n = (uint8_t)strnlen(text, TEXT_MAX);
+  if (pos < 2) return crlf[pos];
+  if (pos < n + 2) return text[pos - 2];
+  if (pos < n + 4) return crlf[pos - n - 2];
+  return 0;
+}
+
+static void stepRtty(uint8_t i)
+{
+  Run &r = run[i];
+  const char *text = act[i].text ? act[i].text : cfg.b[i].text;
+  if (r.gap)
+  {
+    // bit r.gap of the character: 1..5 data (LSB first), 6 stop
+    uint8_t g = r.gap;
+    if (g <= 5) { r.gap++; setKey(r, (r.code >> (g - 1)) & 1, RTTY_BIT); }
+    else { r.gap = 0; setKey(r, 1, RTTY_BIT * 3 / 2); }
+    return;
+  }
+  for (uint8_t guard = 0; guard < 8; guard++)
+  {
+    if (r.stage == 0)
+    {
+      r.stage = 1;
+      r.pos = 0;
+      r.shift = 2;
+      setKey(r, 1, 1000);
+      return;
+    }
+    if (r.stage == 2)
+    {
+      r.stage = 0;
+      continue;
+    }
+    // stage 1: the next character
+    char c = rttyChar(text, r.pos);
+    if (!c)
+    {
+      r.stage = 2;
+      if (cfg.b[i].pause) { setKey(r, 2, cfg.b[i].pause * 1000UL); return; }
+      continue;
+    }
+    uint8_t sh, code = ita2(c, &sh);
+    if (code == 0xFF) { r.pos++; guard = 0; continue; }
+    if (sh < 2 && sh != r.shift) { code = sh ? ITA2_FIGS : ITA2_LTRS; r.shift = sh; }
+    else
+    {
+      r.pos++;
+      if (code == 0x04 && r.shift == 1) r.shift = 2;   // receivers may go back to letters after a space
+    }
+    r.code = code;
+    r.gap = 1;
+    setKey(r, 0, RTTY_BIT);                           // start bit
+    return;
+  }
+  setKey(r, 1, RTTY_BIT);
 }
 
 // ---------------------------------------------------------------------------
@@ -845,7 +1148,7 @@ static int8_t seqPick(uint8_t i, int64_t *endMs, uint8_t *timed)
 static void startAct(uint8_t i)
 {
   act[i].pending = 0;
-  if (plan[i].state != PS_RUN || act[i].wspr) return;
+  if (plan[i].state != PS_RUN || act[i].dig) return;
   oeShadow &= ~(1 << i);
   siWrite1(R_OE, oeShadow);
   applied[i] = 1;
@@ -860,6 +1163,12 @@ static void switchStep(uint8_t i, int8_t k, int64_t endMs, uint8_t timed)
   stopRun(i);
   wrun[i].state = 0;
   wrun[i].slot = -1;
+  wrun[i].on = 0;
+  wrun[i].tone = 0xFF;
+  wrun[i].ok = 0;
+  wrun[i].nsym = 0;
+  wrun[i].tones = wsym;
+  digText[i][0] = 0;
   p.state = PS_OFF;
   p.pllB = 0;
   p.count = 0;
@@ -870,6 +1179,8 @@ static void switchStep(uint8_t i, int8_t k, int64_t endMs, uint8_t timed)
   a.timed = timed;
   a.pending = 0;
   a.skip = 0;
+  a.mode = STEP_CW;
+  a.dig = 0;
   a.wspr = 0;
   a.filter = 0;
   a.every = 1;
@@ -879,7 +1190,9 @@ static void switchStep(uint8_t i, int8_t k, int64_t endMs, uint8_t timed)
   if (k >= 0)
   {
     const StepCfg &s = b.step[k];
-    a.wspr = s.mode == STEP_WSPR;
+    a.mode = s.mode < NMODE ? s.mode : STEP_CW;
+    a.wspr = a.mode == STEP_WSPR;
+    a.dig = a.wspr || a.mode == STEP_FT8 || a.mode == STEP_FT4 || a.mode == STEP_PI4;
     a.freq = s.freq;
     a.filter = s.filter;
     a.every = s.every;
@@ -893,7 +1206,9 @@ static void switchStep(uint8_t i, int8_t k, int64_t endMs, uint8_t timed)
   filtUpdate();
   if (k == -2) return;
   if (!deviceFound) { p.state = PS_NODEV; return; }
-  if (a.wspr) setupWspr(i); else setupCw(i);
+  if (a.dig) { setupDig(i); digPrepare(i); }
+  else if (a.mode == STEP_RTTY) setupCw(i, -17000, false);
+  else setupCw(i, b.shift, b.mode == MODE_OOK);
   uint16_t settle = cfg.filt.settle > SETTLE_MAX ? SETTLE_MAX : cfg.filt.settle;
   if (filtFound && filtMask != before && settle)
   {
@@ -1055,13 +1370,14 @@ static void keyerTask(void *)
     for (uint8_t i = 0; i < NB; i++)
       if (act[i].pending && (int32_t)(now - act[i].startAt) >= 0) startAct(i);
     if (cfg.filt.type != FILT_NONE && !filtFound && ++filtProbe >= 2000) { filtProbe = 0; filtInit(); }
-    wsprTick();
+    digTick();
     for (uint8_t i = 0; i < NB; i++)
     {
       Run &r = run[i];
-      if (act[i].wspr || !r.active || plan[i].state != PS_RUN) continue;
+      if (act[i].dig || !r.active || plan[i].state != PS_RUN) continue;
       if (r.hold) r.key = (r.hold == 1);
       else if (r.ticks > 1) r.ticks--;
+      else if (act[i].mode == STEP_RTTY) stepRtty(i);
       else stepBeacon(i);
       if (r.key != applied[i])
       {

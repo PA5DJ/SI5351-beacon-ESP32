@@ -14,12 +14,12 @@ struct StepCfg
 {
   uint64_t freq;      // 0.01 Hz: CW mark / WSPR centre (dial + audio)
   uint8_t  on;
-  uint8_t  mode;      // STEP_CW / STEP_WSPR
+  uint8_t  mode;      // STEP_CW / STEP_WSPR / STEP_RTTY / STEP_FT8 / STEP_FT4 / STEP_PI4
   uint8_t  filter;    // filter output 1..NFILT while this step runs, 0 = none
-  uint8_t  minutes;   // CW: length of the step (WSPR: always one 2 minute slot)
-  uint8_t  every;     // WSPR: send in 1 of this many slots (random), else silent
+  uint8_t  minutes;   // length of the step (WSPR: always one 2 minute slot)
+  uint8_t  every;     // WSPR: send in 1 of this many slots (random); FT8 / FT4 / PI4: in slots n % every == 0
   uint8_t  spread;    // WSPR: Hz, each transmission on centre +- a random part of this
-  char     text[STEP_TEXT + 1];   // CW: own text, "" = the output's text
+  char     text[STEP_TEXT + 1];   // own text / message, "" = the output's CW text or the standard message
 };
 
 // One output (CLK0..2). Without steps it sends CW on freq (as firmware 1.0).
@@ -82,15 +82,20 @@ struct Plan
   uint8_t first;      // first byte that differs between the tones
   uint8_t count;      // bytes from there up to the last register of the block
   uint8_t rdiv;       // R divider (PLL A) / integer multisynth (PLL B)
-  uint8_t tone[4][8]; // CW: [0] space, [1] mark; WSPR: tones 0..3
+  uint8_t ntone;      // register sets in tone[]
+  uint8_t tone[8][8]; // CW / RTTY: [0] space, [1] mark; WSPR / FT4: 0..3, FT8: 0..7, PI4: 0..3 + CW mark, space
 };
+#define PI4_MARK  4
+#define PI4_SPACE 5
 extern Plan plan[NB];
 
 // What an output does now: the clock settings or one step of its sequence.
 struct Act
 {
   int8_t   step;      // index in the sequence, -1 = no sequence (output settings)
-  uint8_t  wspr;      // 1 = WSPR, 0 = CW
+  uint8_t  mode;      // STEP_CW .. STEP_PI4
+  uint8_t  dig;       // 1 = sent in time slots: WSPR, FT8, FT4, PI4
+  uint8_t  wspr;      // 1 = WSPR
   uint8_t  filter;    // filter output 1..NFILT, 0 = none
   uint8_t  pending;   // 1 = waiting for the filter relays
   uint8_t  skip;      // 1 = WSPR step that does not start on an even minute
@@ -108,19 +113,25 @@ extern Act act[NB];
 // CW state per beacon (keyer task)
 struct Run
 {
-  uint8_t  active, key, hold, stage, pos, code, gap, prosign;
+  uint8_t  active, key, hold, stage, pos, code, gap, prosign;   // RTTY: key 2 = output off, gap = next bit
+  uint8_t  shift;     // RTTY: 0 letters, 1 figures, 2 not known
   uint16_t unit;
   uint32_t ticks;
 };
 extern Run run[NB];
 
-// WSPR state per output
+// Time slot modes (WSPR, FT8, FT4, PI4): state per output
 struct WRun
 {
-  uint8_t state;      // 0 idle, 1 waiting for the slot start, 2 sending
-  uint8_t sym;
-  uint8_t hold;       // 0 run, 1..4 hold tone 0..3
-  uint8_t force;
+  uint8_t state;      // 0 idle, 1 in a slot, waiting for the start, 2 sending the symbols, 3 PI4: CW / carrier
+  uint8_t sym;        // symbol being sent
+  uint8_t hold;       // 0 run, 1..8 hold tone 0..7
+  uint8_t force;      // send in the next slot
+  uint8_t on;         // output on now
+  uint8_t tone;       // tone set now, 0xFF = none
+  uint8_t ok;         // 1 = the message of this step can be encoded
+  uint8_t nsym;
+  const uint8_t *tones;
   int32_t slot;
   int16_t offs;
 };
@@ -129,6 +140,7 @@ extern uint32_t wsprSent;
 extern bool wmsgOk;
 extern char wlocUsed[5];
 extern uint8_t wsym[162];
+extern char digText[NB][48];   // FT8 / FT4 / PI4: the message being sent (PI4: + " " + the CW identification)
 
 extern bool deviceFound;
 extern uint16_t keyErrors;
@@ -155,7 +167,12 @@ void setupAll();
 void setupBeacon(uint8_t i);       // the output's settings or sequence changed
 void startRun(uint8_t i);
 void stopRun(uint8_t i);
-void wsprHold(uint8_t i, uint8_t t);   // t = 0..3, 0xFF = back to the schedule
+void wsprHold(uint8_t i, uint8_t t);   // t = 0..tones-1, 0xFF = back to the schedule (all slot modes)
+uint8_t actTones(uint8_t i);   // tones of the slot mode that runs now, 0 = CW / RTTY
+const char *modeName(uint8_t m);
+int8_t modeOf(const char *name);   // -1 = unknown
+bool stepTextOk(uint8_t mode, const char *text);
+void digMessage(uint8_t i, uint8_t mode, const char *text, char *out);   // the message a step sends
 bool wsprEncode();
 void wsprLocatorChanged();     // the GPS locator moved to another square
 bool callNorm(const char *in, char *c6);

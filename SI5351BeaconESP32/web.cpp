@@ -94,7 +94,7 @@ static void handleState()
     {
       BeaconCfg &b = cfg.b[i];
       Plan &p = plan[i];
-      bool w = act[i].wspr;
+      uint8_t nt = actTones(i);
       if (i) s += ',';
       s += "{\"en\":"; s += b.enable;
       s += ",\"mode\":"; s += b.mode;
@@ -107,8 +107,9 @@ static void handleState()
       s += ",\"text\":"; jstr(s, b.text);
       s += ",\"plan\":{\"st\":"; s += p.state;
       s += ",\"pllB\":"; s += p.pllB;
-      s += ",\"a\":"; ju64(s, toneAct(p, w ? 0 : 1));
-      s += ",\"b\":"; ju64(s, toneAct(p, w ? 3 : 0));
+      s += ",\"a\":"; ju64(s, toneAct(p, nt ? 0 : 1));
+      s += ",\"b\":"; ju64(s, toneAct(p, nt ? nt - 1 : 0));
+      s += ",\"nt\":"; s += nt;
       s += "},\"cycle\":"; s += seqCycle(i);
       s += ",\"mis\":"; s += seqMisaligned(i);
       s += ",\"steps\":[";
@@ -185,9 +186,16 @@ static void handleLive()
       if (i) s += ',';
       s += "{\"st\":"; s += plan[i].state;
       const Act &a = act[i];
-      s += ",\"hold\":"; s += a.wspr ? w.hold : r.hold;
+      s += ",\"hold\":"; s += a.dig ? w.hold : r.hold;
       s += ",\"step\":"; s += a.step;
       s += ",\"wspr\":"; s += a.wspr;
+      s += ",\"mode\":"; s += a.mode;
+      s += ",\"dig\":"; s += a.dig;
+      s += ",\"nt\":"; s += actTones(i);
+      s += ",\"nsym\":"; s += w.nsym;
+      s += ",\"mok\":"; s += w.ok;
+      s += ",\"msg\":"; jstr(s, a.dig && !a.wspr ? digText[i] : "");
+      s += ",\"on\":"; s += w.on;
       s += ",\"freq\":"; ju64(s, a.freq);
       s += ",\"filter\":"; s += a.filter;
       s += ",\"pending\":"; s += a.pending;
@@ -199,7 +207,7 @@ static void handleLive()
       s += ",\"pos\":"; s += r.pos;
       s += ",\"ws\":"; s += w.state;
       s += ",\"sym\":"; s += w.sym;
-      s += ",\"tone\":"; s += w.state == 2 ? wsym[w.sym] : (w.hold ? w.hold - 1 : -1);
+      s += ",\"tone\":"; s += w.hold ? w.hold - 1 : (w.on && w.tone != 0xFF ? w.tone : -1);
       s += ",\"offs\":"; s += w.offs;
       s += '}';
     }

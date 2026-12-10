@@ -6,6 +6,7 @@
 #include "settings.h"
 #include "timesrc.h"
 #include "net.h"
+#include "digimodes.h"
 #include <WiFi.h>
 
 class StrOut : public Print
@@ -84,18 +85,18 @@ static void printBeacon(Print &o, uint8_t i)
   printU64(o, b.freq);
   o.printf(" %ld %u %u %u %u\n", (long)b.shift, b.drive, b.wpm, b.carrier, b.pause);
   o.printf("TEXT %u %s\n", i, b.text);
-  bool w = act[i].wspr;
+  uint8_t nt = actTones(i);           // slot modes: lowest and highest tone; CW / RTTY: mark and space
   o.printf("PLAN %u %u %u ", i, p.state, p.pllB);
-  printU64(o, toneAct(p, w ? 0 : 1));
+  printU64(o, toneAct(p, nt ? 0 : 1));
   o.print(' ');
-  printU64(o, toneAct(p, w ? 3 : 0));
+  printU64(o, toneAct(p, nt ? nt - 1 : 0));
   o.println();
 }
 
 static void printStep(Print &o, uint8_t i, uint8_t k)
 {
   const StepCfg &st = cfg.b[i].step[k];
-  o.printf("STP %u %u %u %s ", i, k, st.on, st.mode == STEP_WSPR ? "WSPR" : "CW");
+  o.printf("STP %u %u %u %s ", i, k, st.on, modeName(st.mode));
   printU64(o, st.freq);
   o.printf(" %u %u %u %u %s\n", st.filter, st.minutes, st.every, st.spread, st.text);
 }
@@ -110,7 +111,7 @@ static void printSeq(Print &o, uint8_t i)
 static void printAct(Print &o, uint8_t i)
 {
   const Act &a = act[i];
-  o.printf("ACT %u %d %u ", i, a.step, a.wspr);
+  o.printf("ACT %u %d %u ", i, a.step, a.mode);
   printU64(o, a.freq);
   o.printf(" %u %u %u %lu %u\n", a.filter, a.pending, a.skip, (unsigned long)a.left, a.timed);
 }
@@ -163,11 +164,11 @@ static void printStatus(Print &o)
   for (uint8_t i = 0; i < NB; i++)
   {
     printAct(o, i);
-    if (act[i].wspr)
+    if (act[i].dig)
     {
       WRun &w = wrun[i];
-      o.printf("WRUN %u %u %u %u %u %d %lu %lu\n", i, plan[i].state, w.state, w.hold, w.sym, w.offs,
-               (unsigned long)next, (unsigned long)wsprSent);
+      o.printf("WRUN %u %u %u %u %u %d %lu %lu %u %s\n", i, plan[i].state, w.state, w.hold, w.sym, w.offs,
+               (unsigned long)next, (unsigned long)wsprSent, w.ok, act[i].wspr || !digText[i][0] ? "-" : digText[i]);
     }
   }
 }
@@ -193,7 +194,7 @@ static void cmdText(Print &o, char *s)
   stopRun(i);
   memcpy(cfg.b[i].text, s, n);
   cfg.b[i].text[n] = 0;
-  if (plan[i].state == PS_RUN && !act[i].wspr && !act[i].pending) startRun(i);
+  if (plan[i].state == PS_RUN && !act[i].dig && !act[i].pending) startRun(i);
   ok(o);
 }
 
@@ -220,10 +221,9 @@ static bool parseStep(Print &o, char *s, StepCfg &st)
   int32_t on, filt, mins, every, spread;
   uint64_t f;
   if (!parseI32(w[0], 0, 1, &on)) { err(o, "VALUE"); return false; }
-  uint8_t mode;
-  if (!strcmp(w[1], "CW") || !strcmp(w[1], "0")) mode = STEP_CW;
-  else if (!strcmp(w[1], "WSPR") || !strcmp(w[1], "1")) mode = STEP_WSPR;
-  else { err(o, "MODE"); return false; }
+  int8_t md = modeOf(w[1]);
+  if (md < 0) { err(o, "MODE"); return false; }
+  uint8_t mode = (uint8_t)md;
   if (!parseU64(w[2], &f) || f < FOUT_MIN || f > FOUT_MAX) { err(o, "FREQ"); return false; }
   if (!parseI32(w[3], 0, NFILT, &filt) || !parseI32(w[4], 1, 60, &mins) || !parseI32(w[5], 1, 99, &every) ||
       !parseI32(w[6], 0, 100, &spread)) { err(o, "VALUE"); return false; }
@@ -231,7 +231,7 @@ static bool parseStep(Print &o, char *s, StepCfg &st)
   size_t n = strlen(s);
   while (n && (s[n - 1] == ' ' || s[n - 1] == '\t')) s[--n] = 0;
   if (n > STEP_TEXT) { err(o, "LONG"); return false; }
-  for (size_t k = 0; k < n; k++) if (!textCharOk(s[k])) { err(o, "CHAR"); return false; }
+  if (!stepTextOk(mode, s)) { err(o, mode >= STEP_FT8 ? "MSG" : "CHAR"); return false; }
   memset(&st, 0, sizeof(st));
   st.on = (uint8_t)on;
   st.mode = mode;
@@ -350,8 +350,9 @@ static void handle(Print &o, char *s)
     o.println("# REF xtalHz load(1=6pF,2=8pF,3=10pF) corrPpb");
     o.println("# BCN n on mode(0=FSK,1=OOK) freq shift drive(0..3) wpm carrierS pauseS (0.01 Hz)");
     o.println("# TEXT n text   (<AR> = prosign)");
-    o.println("# KEY n 0=run,1=hold mark,2=hold space (CW) / 0=run,1..4=hold tone,5=next slot (WSPR)");
-    o.println("# SEQ n [?|CLEAR|DEL k|MOVE k j|ADD step|SET k step]  step = on CW|WSPR freq filter minutes every spreadHz [text]");
+    o.println("# KEY n 0=run,1=hold mark,2=hold space (CW/RTTY) / 0=run,1..N=hold tone,N+1=next slot (WSPR/FT4/PI4 N=4, FT8 N=8)");
+    o.println("# SEQ n [?|CLEAR|DEL k|MOVE k j|ADD step|SET k step]  step = on CW|WSPR|RTTY|FT8|FT4|PI4 freq filter minutes every spreadHz [text]");
+    o.println("# SYM? FT8|FT4|PI4 message (the tones it gives)");
     o.println("# STEP? (what runs now)   WMSG call locator dBm gps(0/1)   MODE CW|WSPR   WSPR n on freqHz every spreadHz");
     o.println("# FILT type(0=none,1=PCF8574,2=MCP23017) addr activeLow settleMs   FILT?   FSCAN?   FNAME k name   FTEST mask");
     o.println("# WSYM? GPS? NMEA? (counters, PPS, last NMEA lines) TIME? NET?   TIME hhmmss[.sss] (UTC by hand)");
@@ -395,11 +396,12 @@ static void handle(Print &o, char *s)
   else if (!strcmp(cmd, "KEY"))
   {
     if (!needArgs(o, 1) || !argBeacon(o, 1, &i)) return;
-    if (!needArgs(o, 2) || !argNum(o, 2, 0, act[i].wspr ? 5 : 2, &v)) return;
+    uint8_t nt = actTones(i);
+    if (!needArgs(o, 2) || !argNum(o, 2, 0, nt ? nt + 1 : 2, &v)) return;
     if (plan[i].state != PS_RUN) { err(o, "OFF"); return; }
-    if (act[i].wspr)
+    if (nt)
     {
-      if (v == 5) { wsprHold(i, 0xFF); wrun[i].force = 1; }
+      if (v == nt + 1) { wsprHold(i, 0xFF); wrun[i].force = 1; }
       else wsprHold(i, v ? (uint8_t)(v - 1) : 0xFF);
     }
     else if (v == 0) { run[i].hold = 0; startRun(i); }
@@ -502,7 +504,7 @@ static void handle(Print &o, char *s)
     if (!argNum(o, 3, 0, 60, &d)) return;
     if (!dbmOk(d)) { err(o, "DBM"); return; }
     if (!argNum(o, 4, 0, 1, &g)) return;
-    for (uint8_t k = 0; k < NB; k++) if (wrun[k].state) wsprHold(k, 0xFF);
+    for (uint8_t k = 0; k < NB; k++) if (wrun[k].state && act[k].wspr) wsprHold(k, 0xFF);
     strcpy(cfg.call, tok[1]);
     strcpy(cfg.loc, tok[2]);
     cfg.dbm = (uint8_t)d;
@@ -516,6 +518,28 @@ static void handle(Print &o, char *s)
     o.print("WSYM ");
     if (!wmsgOk) o.print('-');
     else for (uint8_t k = 0; k < 162; k++) o.print((char)('0' + wsym[k]));
+    o.println();
+    ok(o);
+  }
+  else if (!strcmp(cmd, "SYM?"))
+  {
+    // SYM? FT8|FT4|PI4 message: the tones of a message (for checking the encoders)
+    if (!needArgs(o, 2)) return;
+    int8_t m = modeOf(tok[1]);
+    char msg[STEP_TEXT + 1] = "";
+    for (uint8_t k = 2; k < ntok; k++)
+    {
+      if (strlen(msg) + strlen(tok[k]) + 1 > STEP_TEXT) { err(o, "LONG"); return; }
+      if (k > 2) strcat(msg, " ");
+      strcat(msg, tok[k]);
+    }
+    uint8_t t[PI4_SYMS], n = 0;
+    if (m == STEP_FT8 || m == STEP_FT4) n = ftxEncode(msg, m == STEP_FT4, t);
+    else if (m == STEP_PI4) n = pi4Encode(msg, t) ? PI4_SYMS : 0;
+    else { err(o, "MODE"); return; }
+    if (!n) { err(o, "MSG"); return; }
+    o.print("SYM ");
+    for (uint8_t k = 0; k < n; k++) o.print((char)('0' + t[k]));
     o.println();
     ok(o);
   }

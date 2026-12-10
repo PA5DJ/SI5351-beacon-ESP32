@@ -34,7 +34,7 @@ def beacon(en, freq_hz, text, steps):
 
 
 S = {
-    "fw": "1.1.5", "variant": "ESP32", "textMax": 200, "nstep": 16, "nfilt": 16, "stepText": 64,
+    "fw": "1.2.0", "variant": "ESP32", "textMax": 200, "nstep": 16, "nfilt": 16, "stepText": 64,
     "ref": {"xtal": 25000000, "load": 2, "corr": 127845, "pllMult": 36, "pllA": "90011506032"},
     "unsaved": 0,
     "b": [
@@ -45,7 +45,11 @@ S = {
             step(1, 0, 28205000, 4, 2, text="VVV DE PA5DJ JO22LO 10M"),
             step(1, 1, 28126100, 4)]),
         beacon(1, 50053000, "VVV VVV DE PA5DJ JO22LO <AR>", []),
-        beacon(0, 10000000, "VVV DE NOCALL", []),
+        beacon(1, 14080000, "RTTY BEACON DE PA5DJ JO22LO", [
+            step(1, 3, 14075500, 3, 2, 2),
+            step(1, 4, 14081500, 3, 1, 1, text="PA5DJ BEACON"),
+            step(1, 2, 14085000, 3, 1),
+            step(1, 5, 144471000, 0, 2)]),
     ],
     "wmsg": {"call": "PA5DJ", "loc": "JO22", "dbm": 10, "gps": 1, "ok": 1, "used": "JO22"},
     "filt": {"type": 1, "addr": 32, "activeLow": 1, "settle": 50,
@@ -114,6 +118,10 @@ def current(i):
     return -2, None, 0, 0
 
 
+MODES = ["CW", "WSPR", "RTTY", "FT8", "FT4", "PI4"]
+SLOT = {1: (120000, 1000, 162, 2048 / 3, 4), 3: (15000, 500, 79, 160, 8), 4: (7500, 500, 105, 48, 4), 5: (60000, 0, 146, 500 / 3, 4)}
+
+
 def plan(i):
     b = S["b"][i]
     k, s, _, _ = current(i)
@@ -122,7 +130,14 @@ def plan(i):
         return
     f = int(s["freq"]) if s else int(b["freq"])
     if s and s["mode"] == 1:
-        b["plan"] = {"st": 0, "pllB": int(f > 11250000000), "a": str(f - 220), "b": str(f + 220)}
+        b["plan"] = {"st": 0, "pllB": int(f > 11250000000), "a": str(f - 220), "b": str(f + 220), "nt": 4}
+    elif s and s["mode"] in SLOT:
+        nt = SLOT[s["mode"]][4]
+        sp = {3: 625, 4: 2083, 5: 23438}[s["mode"]]
+        f0 = f - 11719 if s["mode"] == 5 else f
+        b["plan"] = {"st": 0, "pllB": int(f > 11250000000), "a": str(f0), "b": str(f0 + sp * (nt - 1)), "nt": nt}
+    elif s and s["mode"] == 2:
+        b["plan"] = {"st": 0, "pllB": int(f > 11250000000), "a": str(f - 2), "b": str(f - 17002)}
     else:
         b["plan"] = {"st": 0, "pllB": int(f > 11250000000), "a": str(f - 2), "b": str(f - 2 + (0 if b["mode"] else b["shift"]))}
 
@@ -152,7 +167,7 @@ def command(line):
             b["steps"] = []
         elif op == "ADD":
             text = line.split(None, 10)[10].upper() if len(t) > 10 else ""
-            b["steps"].append({"on": int(t[3]), "mode": 1 if t[4].upper() == "WSPR" else 0, "freq": t[5],
+            b["steps"].append({"on": int(t[3]), "mode": MODES.index(t[4].upper()) if t[4].upper() in MODES else int(t[4]), "freq": t[5],
                                "filter": int(t[6]), "min": int(t[7]), "every": int(t[8]), "spread": int(t[9]),
                                "text": text})
         seq_info(b)
@@ -172,7 +187,7 @@ def command(line):
         S["ref"].update(xtal=int(t[1]), load=int(t[2]), corr=int(t[3]))
         return "OK\n"
     if c == "KEY":
-        hold[int(t[1])] = int(t[2]) if int(t[2]) < 5 else 0
+        hold[int(t[1])] = int(t[2]) if int(t[2]) < 9 else 0
         return "OK\n"
     if c == "SAVE":
         saved = cfg_dump()
@@ -180,7 +195,7 @@ def command(line):
     if c in ("HELP", "?"):
         return "# mock beacon\nOK\n"
     if c in ("ID?", "ID"):
-        return "ID SI5351-BEACON 1.1.5 1 3 200 ESP32\nOK\n"
+        return "ID SI5351-BEACON 1.2.0 1 3 200 ESP32\nOK\n"
     return "ERR UNKNOWN\n"
 
 
@@ -194,7 +209,8 @@ def live():
         b = S["b"][i]
         k, s, left, skip = current(i)
         plan(i)
-        wspr = int(bool(s and s["mode"] == 1))
+        mode = s["mode"] if s else 0
+        wspr = int(mode == 1)
         text = (s["text"] if s and s["text"] else b["text"]) or " "
         unit = 1.2 / max(5, b["wpm"])
         cyc = len(text) * 8 * unit + 8
@@ -202,15 +218,29 @@ def live():
         pos = min(len(text), int(ph / (8 * unit)) + 1)
         stage = 0 if ph < len(text) * 8 * unit else (1 if ph < len(text) * 8 * unit + 5 else 2)
         key = int((ph / unit) % 2 < 1) if stage == 0 else int(stage == 1)
-        ws, sym = 0, 0
-        if wspr and not skip and 1000 <= within < 111600:
-            ws, sym = 2, min(161, (within - 1000) * 3 // 2048)
+        ws, sym, on, nt, nsym, msg = 0, 0, 0, 0, 0, ""
+        if mode in SLOT and not skip:
+            slot, start, nsym, symlen, nt = SLOT[mode]
+            w = ms % slot
+            n = int((w - start) / symlen) if w >= start else -1
+            every = s["every"] if s else 1
+            if (ms // slot) % max(1, every) == 0 and 0 <= n < nsym:
+                ws, sym, on = 2, n, 1
+            elif mode == 5 and 25000 <= w < 59500:
+                ws, on = 3, 1
+            if mode in (3, 4):
+                msg = s["text"] or "CQ %s %s" % (S["wmsg"]["call"], S["wmsg"]["loc"][:4])
+            elif mode == 5:
+                msg = (s["text"] or S["wmsg"]["call"]) + " " + "JO22LO"
+        if mode == 2:
+            stage = 1
         filt = s["filter"] if s else 0
         if filt and k != -2:
             mask |= 1 << (filt - 1)
         bs.append({"st": b["plan"]["st"], "hold": hold[i], "key": key, "stage": stage, "pos": pos, "ws": ws, "sym": sym,
-                   "tone": (sym * 7) % 4 if ws == 2 else (hold[i] - 1 if hold[i] else -1), "offs": 0,
-                   "step": k, "wspr": wspr, "freq": s["freq"] if s else b["freq"], "filter": filt, "pending": 0,
+                   "tone": (sym * 7) % max(nt, 1) if ws == 2 else (hold[i] - 1 if hold[i] else -1), "offs": 0,
+                   "step": k, "wspr": wspr, "mode": mode, "dig": int(mode in SLOT), "nt": nt, "nsym": nsym, "mok": 1,
+                   "msg": msg, "on": on, "freq": s["freq"] if s else b["freq"], "filter": filt, "pending": 0,
                    "skip": skip, "left": left, "timed": 1})
     return {
         "chip": {"found": 1, "sysinit": 0, "lolA": 0, "lolB": 0, "los": 0, "keyErr": 0},
