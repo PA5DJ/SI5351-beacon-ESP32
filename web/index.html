@@ -1116,7 +1116,7 @@ function spotUrl(m, f) {
   const b = hamBand(f), c = encodeURIComponent(call);
   if (m === M_WSPR) return 'https://www.wsprnet.org/olddb?mode=html&band=' + (b && b[4] ? b[4] : 'all') + '&limit=100&findcall=' + c + '&findreporter=&sort=date';
   if (m >= M_FT8) return 'https://pskreporter.info/pskmap.html?preset&callsign=' + c + '&txrx=tx&mode=' + MODES[m] + (b && b[5] ? '&band=' + b[5] : '') + '&timerange=86400';
-  return 'https://www.reversebeacon.net/main.php?spotted_call=' + c + (b && b[3] ? '&bands=' + b[3] : '') + '&max_age=24,hours&rows=100';
+  return 'https://www.reversebeacon.net/main.php?spotted_call=' + c + (b && b[3] ? '&bands=' + b[3] : '') + '&modes=' + (m === M_RTTY ? 'rtty' : 'cw') + '&max_age=24,hours&rows=100';
 }
 function spotLink(m, f, small) {
   const u = spotUrl(m, f), [site, what] = spotSite(m), b = hamBand(f);

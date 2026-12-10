@@ -1,5 +1,8 @@
 # Changelog - SI5351 Beacon ESP32
 
+## 1.2.2
+- RBN spot links also select the mode (CW or RTTY).
+
 ## 1.2.1
 - Page: under *Now on CLKn* a bar that runs down with the time left in the current sequence step.
 
