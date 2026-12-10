@@ -60,6 +60,9 @@ button.small { padding: 2px 7px; margin: 0 1px; }
 .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 .progress { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; flex: 1; min-width: 120px; }
 .progress div { height: 100%; background: var(--mark); width: 0; }
+.stepbar { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.stepbar .progress { max-width: 420px; height: 6px; }
+.stepbar .progress div { background: var(--accent); transition: width .9s linear; }
 .tones span { display: inline-block; width: 18px; text-align: center; border-radius: 3px; margin-right: 2px; }
 .tones span.on { background: var(--mark); color: #fff; }
 pre.term { background: var(--code); border-radius: 6px; padding: 8px; height: 320px; overflow: auto; margin: 0 0 8px; white-space: pre-wrap; }
@@ -438,6 +441,7 @@ function buildOutputs() {
     <div class="card">
       <h2>Now on CLK${i}</h2>
       <div class="hint"><span id="now${i}">-</span> <span id="nowSpot${i}"></span></div>
+      <div class="stepbar hint" id="sbar${i}" style="display:none"><div class="progress"><div id="sprog${i}"></div></div><span id="sleft${i}"></span></div>
       <div class="ontheair" id="air${i}"></div>
       <div class="live" id="live${i}"><span class="key" id="key${i}">-</span><span class="livetext" id="ltext${i}"></span>
         <span id="wst${i}" style="display:none"><span id="wstate${i}"></span></span>
@@ -948,6 +952,14 @@ function renderLive() {
         (b.left ? ` - next step in <b>${mmss(b.left)}</b>${b.timed ? '' : ' (no time: own timer)'}` : '');
     }
     $('now' + i).innerHTML = now;
+    // time left in this step as a bar that runs down
+    const stp = b.step >= 0 && cfgB.en && b.left ? cfgB.steps[b.step] : null;
+    const total = stp ? Math.max(1, stepMin(stp)) * 60 : 0;
+    $('sbar' + i).style.display = total ? '' : 'none';
+    if (total) {
+      $('sprog' + i).style.width = Math.min(100, 100 * b.left / total).toFixed(1) + '%';
+      $('sleft' + i).textContent = mmss(b.left) + ' of ' + mmss(total) + ' left in this step';
+    }
     // the link only changes with the band / mode, so a click on it is never lost to a redraw
     const sp = cfgB.en && b.step !== -2 ? spotLink(b.mode, centi(b.freq), false) : '';
     if ($('nowSpot' + i).dataset.h !== sp) { $('nowSpot' + i).dataset.h = sp; $('nowSpot' + i).innerHTML = sp; }

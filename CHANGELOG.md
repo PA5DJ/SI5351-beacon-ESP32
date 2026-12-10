@@ -1,5 +1,8 @@
 # Changelog - SI5351 Beacon ESP32
 
+## 1.2.1
+- Page: under *Now on CLKn* a bar that runs down with the time left in the current sequence step.
+
 ## 1.2.0
 - New step modes: **RTTY** (45.45 baud, 170 Hz shift, ITA2, 1.5 stop bits), **FT8** and **FT4** (standard message
   or free text, empty = `CQ call locator`; same tones as WSJT-X, decoded by WSJT-X from audio of them) and **PI4**

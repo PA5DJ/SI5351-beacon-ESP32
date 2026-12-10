@@ -34,7 +34,7 @@ def beacon(en, freq_hz, text, steps):
 
 
 S = {
-    "fw": "1.2.0", "variant": "ESP32", "textMax": 200, "nstep": 16, "nfilt": 16, "stepText": 64,
+    "fw": "1.2.1", "variant": "ESP32", "textMax": 200, "nstep": 16, "nfilt": 16, "stepText": 64,
     "ref": {"xtal": 25000000, "load": 2, "corr": 127845, "pllMult": 36, "pllA": "90011506032"},
     "unsaved": 0,
     "b": [
@@ -195,7 +195,7 @@ def command(line):
     if c in ("HELP", "?"):
         return "# mock beacon\nOK\n"
     if c in ("ID?", "ID"):
-        return "ID SI5351-BEACON 1.2.0 1 3 200 ESP32\nOK\n"
+        return "ID SI5351-BEACON 1.2.1 1 3 200 ESP32\nOK\n"
     return "ERR UNKNOWN\n"
 
 

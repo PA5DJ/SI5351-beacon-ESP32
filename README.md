@@ -93,6 +93,13 @@ After the first flash over USB, updates go from the page: *System > Firmware*, c
 
 An optional page password (user `admin`) is on the same tab.
 
+**Page stops answering while one step sends?** That is RF getting into the ESP32's WiFi, not the firmware: the
+beacon keeps keying (you hear it), the page comes back when the next step starts. Seen with an antenna on the
+output at 2 m (144 MHz, also with a steady carrier and at 2 mA, not on 10 MHz and not on an output without antenna):
+the Si5351's square wave has strong harmonics, 17 x 144.49 MHz = 2456 MHz is in the 2.4 GHz WiFi band. Use a
+low-pass filter on the output (needed on the air anyway), put the antenna away from the ESP32 (coax), and if
+that is not enough move the WiFi to a channel away from the harmonic.
+
 ## The web page
 
 The bar at the top shows the Si5351, the UTC time and its source, GPS, the filter outputs and WiFi.
