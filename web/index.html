@@ -35,7 +35,33 @@ section { display: none; }
 section.on { display: block; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
 .card h2 { font-size: 15px; margin: 0 0 10px; }
-.grid { display: grid; grid-template-columns: 230px minmax(160px, 260px) 1fr; gap: 8px 12px; align-items: center; }
+/* layout: cards side by side in pairs, forms in one column raster (label on top, hint below) */
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; align-items: stretch; }
+.cols > .card { margin-bottom: 0; display: flex; flex-direction: column; }
+.form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 18px; margin-top: 4px; }
+.cols .form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fld { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fld.wide { grid-column: 1 / -1; }
+.fld > label, .fld > .lab { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.fld > .hint { font-size: 12px; line-height: 1.35; }
+.fld .box { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 5px;
+          background: var(--bg); cursor: pointer; font-size: 12.5px; color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; }
+.fld .box input { margin: 0; flex: none; width: 16px; height: 16px; }
+.fld.act { justify-content: flex-end; }
+.fld.act button { margin: 0; align-self: flex-start; }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.stat { background: var(--code); border-radius: 6px; padding: 8px 11px; min-width: 0; }
+.stat .l { font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 2px; }
+.stat .v { overflow-wrap: anywhere; }
+details.help { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 6px; padding: 0 12px; }
+details.help summary { cursor: pointer; padding: 7px 0; color: var(--accent); font-size: 12.5px; }
+details.help p { margin: 0 0 10px; }
+.card > .row:last-child:not(.keys) { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 16px; }
+.cols > .card > .row:last-child:not(.keys) { margin-top: auto; }
+.card > h2 + .row:last-child { border-top: 0 !important; padding-top: 0 !important; margin-top: 4px !important; }
+.cols > .card > :nth-last-child(2) { margin-bottom: 16px; }
+.card > p.hint:first-of-type { margin-top: 0; }
+.nowhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .hint { color: var(--muted); font-size: 12.5px; }
 input, select, textarea, button { font: inherit; color: inherit; }
 input[type=text], input[type=number], input[type=password], select, textarea {
@@ -61,7 +87,8 @@ button.small { padding: 2px 7px; margin: 0 1px; }
 .progress { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; flex: 1; min-width: 120px; }
 .progress div { height: 100%; background: var(--mark); width: 0; }
 .stepbar { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
-.stepbar .progress { max-width: 420px; height: 6px; }
+.stepbar .progress { height: 6px; }
+.stepbar span { min-width: 220px; text-align: right; }
 .stepbar .progress div { background: var(--accent); transition: width .9s linear; }
 .tones span { display: inline-block; width: 18px; text-align: center; border-radius: 3px; margin-right: 2px; }
 .tones span.on { background: var(--mark); color: #fff; }
@@ -85,7 +112,9 @@ table.seq tr.off td { opacity: .5; }
 table.seq input[type=number] { width: 64px; }
 table.seq .f { width: 130px; }
 table.seq select.band { width: 100px; }
-table.seq .t { min-width: 170px; }
+table.seq .t { min-width: 150px; }
+table.seq td:nth-child(5) select { min-width: 118px; }
+table.seq td:nth-child(10) { white-space: nowrap; }
 .badge { display: inline-block; font-size: 11.5px; padding: 0 6px; border-radius: 8px; background: var(--mark); color: #fff; }
 .badge.warn { background: var(--warn); }
 .fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px 14px; }
@@ -96,9 +125,13 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
 #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg);
          padding: 8px 14px; border-radius: 6px; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 90vw; z-index: 9; }
 #toast.show { opacity: .95; }
+@media (max-width: 980px) {
+  .form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 760px) {
-  .grid { grid-template-columns: 1fr; }
-  .grid .hint { margin-bottom: 6px; }
+  .cols { grid-template-columns: 1fr; }
+  .form, .cols .form { grid-template-columns: 1fr; }
+  .stepbar span { min-width: 0; }
 }
 </style>
 </head>
@@ -122,6 +155,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
   <div id="outs"></div>
 
   <section id="s-wspr">
+    <div class="cols">
     <div class="card">
       <h2>WSPR message</h2>
       <p class="hint">One message for all WSPR steps of all outputs. The call and locator are also the standard message of
@@ -137,7 +171,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
       </div>
       <div class="row"><button class="primary" onclick="sendWmsg()">Send message to beacon</button><span id="wMsgInfo" class="hint"></span></div>
     </div>
-    <div class="card">
+      <div class="card">
       <h2>How WSPR works here</h2>
       <p class="hint">A WSPR step sends WSPR-2: 162 symbols of 0.683 s, four tones 1.465 Hz apart, starting 1 s after
       an even UTC minute (110.6 s on the air). A WSPR step lasts one 2 minute slot and must start on an even minute:
@@ -145,9 +179,11 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
       (GPS, NTP or the RTC, tab <b>Time</b>). The frequency is the centre of the signal: dial + audio frequency
       (e.g. 14.0956 MHz + 1500 Hz = 14.097100 MHz).</p>
     </div>
+    </div>
   </section>
 
   <section id="s-filt">
+    <div class="cols">
     <div class="card">
       <h2>Filter outputs</h2>
       <p class="hint">An I2C port expander on the same bus as the Si5351 (GPIO21 / 22) switches low-pass filters or
@@ -160,16 +196,18 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
       </div>
       <div class="row"><button class="primary" onclick="sendFilt()">Apply</button><span id="fInfo" class="hint"></span></div>
     </div>
-    <div class="card">
+      <div class="card">
       <h2>Outputs</h2>
       <p class="hint">A name helps in the sequence lists (e.g. "LPF 20 m"). <b>Test</b> switches an output on by hand
       (on top of what the sequences ask), until you switch it off again.</p>
       <div class="fgrid" id="fOuts"></div>
       <div class="row"><button class="primary" onclick="sendFnames()">Save names</button><button onclick="filtTestSet(0)">All tests off</button></div>
     </div>
+    </div>
   </section>
 
   <section id="s-ref">
+    <div class="cols">
     <div class="card">
       <h2>Reference</h2>
       <div class="grid">
@@ -179,7 +217,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
       </div>
       <div class="row"><button class="primary" onclick="sendRef()">Send reference to beacon</button><span id="rInfo" class="hint"></span></div>
     </div>
-    <div class="card">
+      <div class="card">
       <h2>Calibration</h2>
       <p class="hint">1. Choose an output and press <b>Hold</b>: it sends a steady carrier on what it sends now (CW: mark, WSPR: tone 0)
       and the sequence stays on this step.<br>
@@ -194,9 +232,11 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
         <button class="primary" onclick="calCalc()">Calculate</button>
       </div>
     </div>
+    </div>
   </section>
 
   <section id="s-time">
+    <div class="cols">
     <div class="card">
       <h2>Time now</h2>
       <table class="kv">
@@ -209,7 +249,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
       <div class="row"><button onclick="setTimeFromBrowser()">Set from this device's clock</button>
         <span class="hint">only without GPS / NTP; valid 1 hour</span></div>
     </div>
-    <div class="card">
+      <div class="card">
       <h2>GPS</h2>
       <table class="kv">
         <tr><td>Data</td><td id="gData">-</td></tr>
@@ -218,6 +258,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
         <tr><td>Locator</td><td class="mono" id="gLoc">-</td></tr>
         <tr><td>PPS</td><td id="gPps">-</td></tr>
       </table>
+    </div>
     </div>
     <div class="card">
       <h2>GPS monitor</h2>
@@ -287,6 +328,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
   </section>
 
   <section id="s-sys">
+    <div class="cols">
     <div class="card">
       <h2>Settings in the beacon</h2>
       <p class="hint">Changes work immediately; <b>Store in beacon</b> keeps them for the next power-up.</p>
@@ -296,7 +338,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
         <button onclick="if(confirm('Factory settings (not stored until Store)?'))cmdShow('DEFAULTS')">Factory settings</button>
       </div>
     </div>
-    <div class="card">
+      <div class="card">
       <h2>Profiles</h2>
       <div class="row">
         <button onclick="exportProfile()">Export to file</button>
@@ -305,6 +347,8 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
         <span class="hint">outputs, sequences, WSPR message, filters and reference (no WiFi settings)</span>
       </div>
     </div>
+    </div>
+    <div class="cols">
     <div class="card">
       <h2>Firmware</h2>
       <table class="kv"><tr><td>Version</td><td id="sFw">-</td></tr><tr><td>Running</td><td id="sUp">-</td></tr></table>
@@ -315,6 +359,13 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
       </div>
       <div class="row"><button onclick="if(confirm('Restart the beacon?'))post('/api/reboot').then(()=>toast('Restarting...'))">Restart</button></div>
     </div>
+      <div class="card">
+      <h2>About</h2>
+      <p>SI5351 Beacon (ESP32) - built by <b>Björn Pasteuning PA5DJ</b><br>
+      <a href="https://www.ham4life.com" target="_blank" rel="noopener">www.ham4life.com</a> &middot;
+      <a href="https://www.pa5dj.nl" target="_blank" rel="noopener">www.pa5dj.nl</a></p>
+    </div>
+    </div>
     <div class="card">
       <h2>Terminal</h2>
       <pre class="term" id="term"></pre>
@@ -322,12 +373,6 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
         <input type="text" id="termIn" placeholder="HELP, CFG?, STATUS?, STEP?, SEQ 0, ..." onkeydown="if(event.key==='Enter')termSend()">
         <button onclick="termSend()">Send</button><button onclick="document.getElementById('term').textContent=''">Clear</button>
       </div>
-    </div>
-    <div class="card">
-      <h2>About</h2>
-      <p>SI5351 Beacon (ESP32) - built by <b>Björn Pasteuning PA5DJ</b><br>
-      <a href="https://www.ham4life.com" target="_blank" rel="noopener">www.ham4life.com</a> &middot;
-      <a href="https://www.pa5dj.nl" target="_blank" rel="noopener">www.pa5dj.nl</a></p>
     </div>
   </section>
 </main>
@@ -439,37 +484,37 @@ function buildOutputs() {
     const drv = DRIVE.map((d, k) => `<option value="${k}">${d}</option>`).join('');
     h += `<section id="s-o${i}">
     <div class="card">
-      <h2>Now on CLK${i}</h2>
-      <div class="hint"><span id="now${i}">-</span> <span id="nowSpot${i}"></span></div>
+      <div class="nowhead"><h2 style="margin:0">Now on CLK${i}</h2><span id="nowSpot${i}"></span></div>
+      <div class="hint" style="margin-top:6px"><span id="now${i}">-</span></div>
       <div class="stepbar hint" id="sbar${i}" style="display:none"><div class="progress"><div id="sprog${i}"></div></div><span id="sleft${i}"></span></div>
       <div class="ontheair" id="air${i}"></div>
       <div class="live" id="live${i}"><span class="key" id="key${i}">-</span><span class="livetext" id="ltext${i}"></span>
         <span id="wst${i}" style="display:none"><span id="wstate${i}"></span></span>
         <div class="progress" id="wpbar${i}" style="display:none"><div id="wprog${i}"></div></div><span class="tones" id="wtones${i}" style="display:none"></span></div>
-      <div class="row" id="cwKeys${i}">
+      <div class="row keys" id="cwKeys${i}">
         <button onclick="cmdShow('KEY ${i} 1')">Hold mark</button><button onclick="cmdShow('KEY ${i} 2')">Hold space</button>
         <button onclick="cmdShow('KEY ${i} 0')">Run</button><span class="hint">holding keeps the sequence on this step</span>
       </div>
-      <div class="row" id="wsKeys${i}" style="display:none"></div>
+      <div class="row keys" id="wsKeys${i}" style="display:none"></div>
     </div>
 
     <div class="card">
       <h2>Output CLK${i}</h2>
-      <div class="grid">
-        <label for="en${i}">Output on</label><span><input type="checkbox" id="en${i}"></span><span class="hint">off: CLK${i} sends nothing, whatever the sequence says</span>
-        <label for="drive${i}">Output drive</label><select id="drive${i}">${drv}</select><span class="hint">into 50 ohm, for every step</span>
+      <div class="form">
+        <div class="fld"><span class="lab">Output</span><label class="box" for="en${i}"><input type="checkbox" id="en${i}">On</label><span class="hint">off: CLK${i} sends nothing, whatever the sequence says</span></div>
+        <div class="fld"><label for="drive${i}">Output drive</label><select id="drive${i}">${drv}</select><span class="hint">into 50 ohm, for every step</span></div>
       </div>
       <div class="row"><button class="primary" onclick="sendOut(${i})">Send output settings</button></div>
     </div>
 
     <div class="card">
       <h2>Sequence <span class="hint" id="seqInfo${i}"></span></h2>
-      <p class="hint">Steps run in turn, each on its own frequency and in its own mode (CW, WSPR, RTTY 45.45 baud, FT8, FT4,
+      <details class="help"><summary>How sequences work</summary><p class="hint">Steps run in turn, each on its own frequency and in its own mode (CW, WSPR, RTTY 45.45 baud, FT8, FT4,
       PI4), with its own filter output. With the time set the sequence follows UTC (the same on every restart); without it,
       CW and RTTY steps run on a timer and the time slot modes (WSPR, FT8, FT4, PI4) are skipped.
       No steps: CW on the frequency in the CW settings below, all the time. One step: that step all the time.
       FT8 / FT4: the frequency is tone 0 (dial + audio, as the Tx frequency in WSJT-X), empty text = "CQ call locator" from
-      <i>WSPR message</i>. PI4: the frequency is the nominal (carrier) frequency, every minute PI4, CW call + locator and carrier.</p>
+      <i>WSPR message</i>. PI4: the frequency is the nominal (carrier) frequency, every minute PI4, CW call + locator and carrier.</p></details>
       <div class="tbl"><table class="seq">
         <thead><tr><th>#</th><th>On</th><th>Mode</th><th>Band / frequency (MHz)</th><th>Filter</th><th>Minutes</th><th title="WSPR: in 1 of this many slots (random); FT8 / FT4 / PI4: slots n where n % this = 0 (2 = every other slot)">1 in N slots</th><th>Spread Hz</th><th>Own text / message</th><th>Starts</th><th></th></tr></thead>
         <tbody id="seq${i}"></tbody>
@@ -483,21 +528,19 @@ function buildOutputs() {
 
     <div class="card">
       <h2>CW settings CLK${i}</h2>
-      <p class="hint">Used by the CW steps of the sequence (a step can have its own text), and without steps: CW on the
+      <details class="help"><summary>What these settings are for</summary><p class="hint">Used by the CW steps of the sequence (a step can have its own text), and without steps: CW on the
       frequency below, all the time. RTTY steps send this text (or their own) with the pause below between the rounds;
-      the CW identification of PI4 steps uses the keying and shift. WSPR, FT8 and FT4 steps do not use these settings.</p>
-      <div class="grid">
-        <label for="freq${i}">Frequency without sequence</label><input type="text" id="freq${i}" oninput="cwPreview(${i})"><span class="hint mono" id="freqHz${i}"></span>
-        <label for="mode${i}">CW keying</label><select id="mode${i}" onchange="cwPreview(${i})"><option value="0">FSK (F1A) - mark / space</option><option value="1">On / off (A1A)</option></select>
-          <span class="hint">FSK: the carrier is always on, mark and space are two frequencies.</span>
-        <label for="shift${i}">Shift (space - mark), Hz</label><input type="number" id="shift${i}" step="0.01" min="-100000" max="100000"><span class="hint" id="shiftHint${i}">e.g. -250</span>
-        <label for="wpm${i}">Speed, WPM</label><input type="number" id="wpm${i}" min="5" max="60" oninput="cwPreview(${i})"><span class="hint" id="wpmHint${i}"></span>
-        <label for="car${i}">Long carrier after the text, s</label><input type="number" id="car${i}" min="0" max="255" oninput="cwPreview(${i})"><span class="hint">steady mark, e.g. for signal reports; 0 = none</span>
-        <label for="pau${i}">Pause before the next round, s</label><input type="number" id="pau${i}" min="0" max="255" oninput="cwPreview(${i})"><span class="hint">space (FSK) or silence (on / off)</span>
-        <label for="text${i}">CW text</label><textarea id="text${i}" rows="3" style="grid-column: span 2" oninput="cwPreview(${i})"></textarea>
-        <span></span><span class="hint" id="textHint${i}" style="grid-column: span 2"></span>
-        <label>Morse</label><div class="morse" id="morse${i}" style="grid-column: span 2"></div>
-        <span></span><span class="hint" id="round${i}" style="grid-column: span 2"></span>
+      the CW identification of PI4 steps uses the keying and shift. WSPR, FT8 and FT4 steps do not use these settings.</p></details>
+      <div class="form">
+        <div class="fld"><label for="freq${i}">Frequency without sequence</label><input type="text" id="freq${i}" oninput="cwPreview(${i})"><span class="hint mono" id="freqHz${i}"></span></div>
+        <div class="fld"><label for="mode${i}">CW keying</label><select id="mode${i}" onchange="cwPreview(${i})"><option value="0">FSK (F1A) - mark / space</option><option value="1">On / off (A1A)</option></select>
+          <span class="hint">FSK: the carrier is always on, mark and space are two frequencies.</span></div>
+        <div class="fld"><label for="shift${i}">Shift (space - mark), Hz</label><input type="number" id="shift${i}" step="0.01" min="-100000" max="100000"><span class="hint" id="shiftHint${i}">e.g. -250</span></div>
+        <div class="fld"><label for="wpm${i}">Speed, WPM</label><input type="number" id="wpm${i}" min="5" max="60" oninput="cwPreview(${i})"><span class="hint" id="wpmHint${i}"></span></div>
+        <div class="fld"><label for="car${i}">Long carrier after the text, s</label><input type="number" id="car${i}" min="0" max="255" oninput="cwPreview(${i})"><span class="hint">steady mark, e.g. for signal reports; 0 = none</span></div>
+        <div class="fld"><label for="pau${i}">Pause before the next round, s</label><input type="number" id="pau${i}" min="0" max="255" oninput="cwPreview(${i})"><span class="hint">space (FSK) or silence (on / off)</span></div>
+        <div class="fld wide"><label for="text${i}">CW text</label><textarea id="text${i}" rows="3" oninput="cwPreview(${i})"></textarea><span class="hint" id="textHint${i}"></span></div>
+        <div class="fld wide"><span class="lab">Morse</span><div class="morse" id="morse${i}"></div><span class="hint" id="round${i}"></span></div>
       </div>
       <div class="row"><button class="primary" onclick="sendCw(${i})">Send CW settings</button></div>
     </div>
@@ -511,6 +554,40 @@ function buildOutputs() {
   $('fAddr').innerHTML = [0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27].map(a => `<option value="${a}">0x${a.toString(16)}</option>`).join('');
   const tabs = [['o0', 'CLK0'], ['o1', 'CLK1'], ['o2', 'CLK2'], ['wspr', 'WSPR message'], ['filt', 'Filters'], ['ref', 'Reference / calibration'], ['time', 'Time'], ['net', 'WiFi'], ['sys', 'System']];
   $('nav').innerHTML = tabs.map(t => `<button id="t-${t[0]}" onclick="show('${t[0]}')">${t[1]}</button>`).join('');
+}
+// Static forms: label / control / hint triplets of a .grid become .fld fields of a .form raster; a checkbox gets a box
+// with its hint as text. Key / value tables become stat tiles. Elements are moved, so ids and handlers stay.
+function formify() {
+  document.querySelectorAll('.grid').forEach(g => {
+    const form = document.createElement('div'); form.className = 'form';
+    const kids = [...g.children];
+    for (let k = 0; k < kids.length;) {
+      const lab = kids[k], ctl = kids[k + 1], hint = kids[k + 2] && kids[k + 2].classList.contains('hint') ? kids[k + 2] : null;
+      k += hint ? 3 : 2;
+      const d = document.createElement('div'); d.className = 'fld';
+      const cb = ctl.tagName === 'SPAN' && ctl.children.length === 1 && ctl.querySelector('input[type=checkbox]');
+      if (cb) {
+        const lb = document.createElement('span'); lb.className = 'lab'; lb.textContent = lab.textContent;
+        const box = document.createElement('label'); box.className = 'box'; box.htmlFor = cb.id;
+        box.append(cb, document.createTextNode('On'));
+        d.append(lb, box);
+        if (hint) d.append(hint);
+      } else { d.append(lab, ctl); if (hint) d.append(hint); }
+      form.append(d);
+    }
+    g.replaceWith(form);
+  });
+  document.querySelectorAll('table.kv').forEach(t => {
+    const st = document.createElement('div'); st.className = 'stats';
+    t.querySelectorAll('tr').forEach(tr => {
+      const [a, b] = tr.children;
+      const d = document.createElement('div'); d.className = 'stat';
+      const l = document.createElement('div'); l.className = 'l'; l.textContent = a.textContent;
+      const v = document.createElement('div'); v.className = ('v ' + b.className).trim(); if (b.id) v.id = b.id;
+      v.append(...b.childNodes); d.append(l, v); st.append(d);
+    });
+    t.replaceWith(st);
+  });
 }
 function dbmW(d) { const w = Math.pow(10, d / 10) / 1000; return w >= 1 ? +w.toPrecision(2) + ' W' : +(w * 1000).toPrecision(2) + ' mW'; }
 
@@ -1231,6 +1308,7 @@ async function poll() {
 
 // ---------------------------------------------------------------- start
 buildOutputs();
+formify();
 window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t !== tab && document.getElementById('s-' + t)) show(t); });
 show((location.hash || '#o0').slice(1));
 if (!document.getElementById('s-' + tab)) show('o0');

@@ -1,5 +1,11 @@
 # Changelog - SI5351 Beacon ESP32
 
+## 1.3.0
+- Page layout: every form in one raster (label above the field, hint below it, three fields per row, two in half
+  width cards), check boxes as a box the size of a field, cards that belong together side by side with the same
+  height, status values (time, GPS, WiFi, firmware) as tiles, buttons in a footer of each card, long explanations
+  of the sequence and the CW settings folded away. Band and frequency of a sequence step on one line.
+
 ## 1.2.2
 - RBN spot links also select the mode (CW or RTTY).
 
