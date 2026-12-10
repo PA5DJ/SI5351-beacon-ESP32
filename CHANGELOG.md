@@ -1,5 +1,9 @@
 # Changelog - SI5351 Beacon ESP32
 
+## 1.1.5
+- Spot links: per sequence step and in the *Now on CLKn* line, a link to the Reverse Beacon Network (CW) or
+  WSPRnet (WSPR) with the call of the WSPR message and the band of the step filled in.
+
 ## 1.1.4
 - Sequence: a **Fix** button next to the warning when WSPR steps do not start on an even minute. It lengthens CW
   steps by the fewest minutes that make every WSPR step start on an even minute and shows what it changes.

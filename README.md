@@ -191,6 +191,9 @@ A sequence is a list of steps that an output runs in turn, as a **round**. Per s
 - Without valid time CW steps run on the beacon's own timer, WSPR steps are silent.
 - On every step change: output off, filter relays switched, **settle time**, new frequency, start.
 - *Hold* (mark / space / a WSPR tone) keeps the output on the current step until *Run*.
+- **Spot links**: every step, and the *Now on CLKn* line, has a link to the spots of your call (from *WSPR message*)
+  on that band: **RBN** ([Reverse Beacon Network](https://www.reversebeacon.net), last 24 hours) for CW,
+  **WSPRnet** ([wsprnet.org](https://www.wsprnet.org) spot database) for WSPR.
 
 ## Filter outputs
 

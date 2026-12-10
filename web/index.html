@@ -66,6 +66,8 @@ pre.term { background: var(--code); border-radius: 6px; padding: 8px; height: 32
 .skywrap { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
 #sky .ring { fill: none; stroke: var(--line); } #sky text, #snr text { fill: var(--muted); font-size: 11px; }
 .sysdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+a.spot { display: inline-block; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 10px; color: var(--accent); text-decoration: none; font-size: 12.5px; white-space: nowrap; }
+a.spot:hover { background: var(--accent); color: #fff; } a.spot.small { padding: 0 6px; font-size: 11.5px; margin-left: 4px; }
 pre.nmea { height: 260px; margin-top: 10px; font-size: 12.5px; white-space: pre; }
 pre.nmea .ok { color: var(--ok); } pre.nmea .bad { color: var(--bad); } pre.nmea .no { color: var(--muted); }
 table.kv td { padding: 2px 14px 2px 0; vertical-align: top; }
@@ -423,7 +425,7 @@ function buildOutputs() {
     h += `<section id="s-o${i}">
     <div class="card">
       <h2>Now on CLK${i}</h2>
-      <div id="now${i}" class="hint">-</div>
+      <div class="hint"><span id="now${i}">-</span> <span id="nowSpot${i}"></span></div>
       <div class="ontheair" id="air${i}"></div>
       <div class="live" id="live${i}"><span class="key" id="key${i}">-</span><span class="livetext" id="ltext${i}"></span>
         <span id="wst${i}" style="display:none"><span id="wstate${i}"></span></span>
@@ -655,7 +657,8 @@ function seqSet(i, k, field, el) {
       if (best >= 0) s.freq = String(BANDS[best][1] * 100);
     }
   }
-  else if (field === 'freq') { const f = parseFreq(el.value); el.style.borderColor = (f === null || f < 8000 || f > 200e6) ? 'var(--bad)' : ''; if (f !== null) s.freq = String(Math.round(f * 100)); const bs = el.parentNode.querySelector('select.band'); if (bs && f !== null) bs.value = String(bandOf(f)); }
+  else if (field === 'freq') { const f = parseFreq(el.value); el.style.borderColor = (f === null || f < 8000 || f > 200e6) ? 'var(--bad)' : ''; if (f !== null) s.freq = String(Math.round(f * 100)); const bs = el.parentNode.querySelector('select.band'); if (bs && f !== null) bs.value = String(bandOf(f));
+    const sl = el.closest('tr').querySelector('a.spot'); if (sl && f !== null) sl.outerHTML = spotLink(s.mode, f, true) || '<span></span>'; }
   else if (field === 'text') s.text = el.value.toUpperCase();
   else s[field] = +el.value;
   seqDirty[i] = true;
@@ -694,7 +697,7 @@ function renderSeq(i) {
       <td><input type="number" min="0" max="100" value="${s.spread}" ${w ? '' : 'disabled'} onchange="seqSet(${i},${k},'spread',this)"></td>
       <td><input type="text" class="t mono" maxlength="${S.stepText}" value="${esc(s.text)}" ${w ? 'disabled' : ''} oninput="seqSet(${i},${k},'text',this)"></td>
       <td class="hint mono">${start === null ? '-' : '+' + start + ' min'}${tm.bad.includes(k) ? ' <span class="badge warn">odd</span>' : ''}</td>
-      <td style="white-space:nowrap"><button class="small" title="Up" onclick="seqMove(${i},${k},-1)">&uarr;</button><button class="small" title="Down" onclick="seqMove(${i},${k},1)">&darr;</button><button class="small" title="Duplicate" onclick="seqDup(${i},${k})">&#x29C9;</button><button class="small" title="Remove" onclick="seqDel(${i},${k})">&times;</button></td>
+      <td style="white-space:nowrap"><button class="small" title="Up" onclick="seqMove(${i},${k},-1)">&uarr;</button><button class="small" title="Down" onclick="seqMove(${i},${k},1)">&darr;</button><button class="small" title="Duplicate" onclick="seqDup(${i},${k})">&#x29C9;</button><button class="small" title="Remove" onclick="seqDel(${i},${k})">&times;</button> ${spotLink(s.mode, centi(s.freq), true)}</td>
     </tr>`;
   }).join('') || `<tr><td colspan="11" class="hint">No steps: CW on the frequency in the CW settings below.</td></tr>`;
   seqInfo(i);
@@ -922,6 +925,9 @@ function renderLive() {
         (b.left ? ` - next step in <b>${mmss(b.left)}</b>${b.timed ? '' : ' (no time: own timer)'}` : '');
     }
     $('now' + i).innerHTML = now;
+    // the link only changes with the band / mode, so a click on it is never lost to a redraw
+    const sp = cfgB.en && b.step !== -2 ? spotLink(b.wspr ? 1 : 0, centi(b.freq), false) : '';
+    if ($('nowSpot' + i).dataset.h !== sp) { $('nowSpot' + i).dataset.h = sp; $('nowSpot' + i).innerHTML = sp; }
     if (lastStep[i] !== b.step + ':' + b.wspr) { lastStep[i] = b.step + ':' + b.wspr; showPlanLive(i); }
     for (let k = 0; k < SEQ[i].length; k++) { const r = $(`sr${i}_${k}`); if (r) r.classList.toggle('now', !seqDirty[i] && k === b.step); }
     $('cwKeys' + i).style.display = b.wspr ? 'none' : '';
@@ -1025,6 +1031,34 @@ async function pollGps() {
   }
   setTimeout(pollGps, 500);
 }
+// ---- spots: Reverse Beacon Network (CW) and WSPRnet (WSPR) for the WSPR message's call on the band of f (Hz)
+// [name, low Hz, high Hz, RBN band (bands=), WSPRnet band (olddb band=)]
+const HAMBANDS = [
+  ['2200 m', 135700, 137800, '', '2190'], ['630 m', 472000, 479000, '630', '2190'], ['160 m', 1800000, 2000000, '160', '160'],
+  ['80 m', 3500000, 4000000, '80', '80'], ['60 m', 5250000, 5450000, '60', '60'], ['40 m', 7000000, 7300000, '40', '40'],
+  ['30 m', 10100000, 10150000, '30', '30'], ['20 m', 14000000, 14350000, '20', '20'], ['17 m', 18068000, 18168000, '17', '17'],
+  ['15 m', 21000000, 21450000, '15', '15'], ['12 m', 24890000, 24990000, '12', '12'], ['10 m', 28000000, 29700000, '10', '10'],
+  ['8 m', 40000000, 45000000, '', '8'], ['6 m', 50000000, 54000000, '6', '6'], ['4 m', 69900000, 70500000, '4', '4'],
+  ['2 m', 144000000, 148000000, '2', '2'], ['1.25 m', 220000000, 225000000, '', '220'], ['70 cm', 420000000, 450000000, '', '432']];
+function hamBand(f) { return HAMBANDS.find(b => f >= b[1] && f <= b[2]) || null; }
+function spotCall() { const c = (S && S.wmsg && S.wmsg.call || '').trim().toUpperCase(); return c && c !== 'NOCALL' ? c : ''; }
+function spotUrl(wspr, f) {
+  const call = spotCall();
+  if (!call) return '';
+  const b = hamBand(f);
+  if (wspr) return 'https://www.wsprnet.org/olddb?mode=html&band=' + (b && b[4] ? b[4] : 'all') + '&limit=100&findcall=' +
+    encodeURIComponent(call) + '&findreporter=&sort=date';
+  return 'https://www.reversebeacon.net/main.php?spotted_call=' + encodeURIComponent(call) + (b && b[3] ? '&bands=' + b[3] : '') +
+    '&max_age=24,hours&rows=100';
+}
+function spotLink(wspr, f, small) {
+  const u = spotUrl(wspr, f), site = wspr ? 'WSPRnet' : 'RBN', b = hamBand(f);
+  const title = (wspr ? 'WSPR spots on WSPRnet' : 'CW spots on the Reverse Beacon Network') + ` of ${spotCall() || 'your call'}` +
+    (b ? ` on ${b[0]}` : ' (all bands)');
+  if (!u) return small ? '' : `<span class="hint">(set your call in WSPR message for ${site} links)</span>`;
+  return `<a class="spot${small ? ' small' : ''}" href="${u}" target="_blank" rel="noopener" title="${title}">${site}${small ? '' : (b ? ' ' + b[0] : '')} &#x2197;</a>`;
+}
+
 // ---- constellation: satellites from GSV (in view: elevation, azimuth, C/N0) and GSA (used in the fix)
 const SYS = { GP: ['GPS', '#1f6feb'], GL: ['GLONASS', '#c62828'], GA: ['Galileo', '#1a7f37'], GB: ['BeiDou', '#b26b00'],
   BD: ['BeiDou', '#b26b00'], GQ: ['QZSS', '#8e44ad'], GI: ['NavIC', '#0f8b8d'] };
