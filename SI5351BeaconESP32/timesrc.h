@@ -27,7 +27,12 @@ struct GpsInfo
   char     loc[7];          // 6 character locator, "" = none
   bool     pps;             // PPS seen in the last 3 s
   uint32_t bad;             // NMEA checksum errors
+  uint32_t good;            // NMEA sentences with a good checksum
+  uint32_t bytes;           // bytes received on the GPS UART
   uint32_t lastData, lastFix;
+  uint32_t ppsCount;        // PPS pulses since start (any, also without a fix)
+  uint32_t ppsAgeMs;        // ms since the last pulse, 0xFFFFFFFF = none yet
+  uint32_t ppsPeriodUs;     // time between the last two pulses, 0 = not known
 };
 extern GpsInfo gps;
 
@@ -49,3 +54,12 @@ void setManualTimeOfDay(uint32_t secOfDay, uint16_t ms);
 bool rtcPresent();
 bool rtcValid();
 const char *gpsLocator();   // "" when the GPS has no position
+bool gpsRunning();          // GPS input switched on
+
+// NMEA monitor: the last NMEA_LOG lines as received (non-printable characters as '.').
+// Line n (from 1) is in the log while n > nmeaLogSeq() - NMEA_LOG.
+#define NMEA_LOG   24
+#define NMEA_LINE  96
+uint32_t nmeaLogSeq();      // number of the newest line, 0 = none yet
+// copies line n into buf (NMEA_LINE bytes); returns 0 if gone, else 1 = checksum ok, 2 = bad, 3 = no checksum
+uint8_t nmeaLogGet(uint32_t n, char *buf);

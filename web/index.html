@@ -63,6 +63,11 @@ button.small { padding: 2px 7px; margin: 0 1px; }
 .tones span { display: inline-block; width: 18px; text-align: center; border-radius: 3px; margin-right: 2px; }
 .tones span.on { background: var(--mark); color: #fff; }
 pre.term { background: var(--code); border-radius: 6px; padding: 8px; height: 320px; overflow: auto; margin: 0 0 8px; white-space: pre-wrap; }
+.skywrap { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+#sky .ring { fill: none; stroke: var(--line); } #sky text, #snr text { fill: var(--muted); font-size: 11px; }
+.sysdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+pre.nmea { height: 260px; margin-top: 10px; font-size: 12.5px; white-space: pre; }
+pre.nmea .ok { color: var(--ok); } pre.nmea .bad { color: var(--bad); } pre.nmea .no { color: var(--muted); }
 table.kv td { padding: 2px 14px 2px 0; vertical-align: top; }
 table.kv td:first-child { color: var(--muted); }
 .tbl { overflow-x: auto; }
@@ -206,6 +211,36 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
         <tr><td>Locator</td><td class="mono" id="gLoc">-</td></tr>
         <tr><td>PPS</td><td id="gPps">-</td></tr>
       </table>
+    </div>
+    <div class="card">
+      <h2>GPS monitor</h2>
+      <p class="hint">What comes in on GPIO16 (NMEA) and GPIO4 (PPS), also without a fix. Bytes but no good sentences: check the
+      baud rate. A PPS pulse comes once a second, usually only once the GPS has a fix.</p>
+      <table class="kv">
+        <tr><td>Input</td><td id="mIn">-</td></tr>
+        <tr><td>Received</td><td class="mono" id="mBytes">-</td></tr>
+        <tr><td>PPS</td><td><span style="display:inline-flex;align-items:center;gap:8px"><span class="led" id="mPpsLed"></span><span id="mPps">-</span></span></td></tr>
+      </table>
+      <pre class="term nmea" id="mLog"></pre>
+      <div class="row">
+        <label><input type="checkbox" id="mPause"> Pause</label>
+        <input type="text" id="mFilter" placeholder="filter, e.g. RMC or GGA" style="width:200px">
+        <button onclick="$('mLog').textContent = ''; nmeaLines = []">Clear</button>
+        <span class="hint">green = checksum OK, red = bad checksum</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Satellites <span class="hint" id="skyInfo"></span></h2>
+      <p class="hint">From the GSV (in view) and GSA (used) sentences. Sky: centre = overhead, edge = horizon, north up.
+      A filled dot is used for the fix; a dot without a signal is in view but not tracked.</p>
+      <div class="skywrap">
+        <svg id="sky" viewBox="0 0 300 300" width="300" height="300"></svg>
+        <div style="flex:1;min-width:260px">
+          <div id="skyLegend" class="row" style="margin:0 0 6px"></div>
+          <svg id="snr" viewBox="0 0 600 200" style="width:100%;height:auto;max-height:240px"></svg>
+          <div class="hint">Signal (C/N0, dB-Hz) per satellite; about 30+ is a good signal.</div>
+        </div>
+      </div>
     </div>
     <div class="card">
       <h2>Time sources</h2>
@@ -918,6 +953,125 @@ async function showPlanLive(i) {
   try { const s = await get('/api/state'); S.b[i].plan = s.b[i].plan; showPlan(i); calExpect(); } catch (e) { }
 }
 
+// GPS monitor (Time tab): NMEA lines since the last one we have, PPS pulses
+let nmeaSeq = 0, nmeaLines = [], ppsLast = -1;
+async function pollGps() {
+  if (tab === 'time') {
+    try {
+      const g = await get('/api/gps?since=' + nmeaSeq);
+      if (g.seq < nmeaSeq) nmeaSeq = 0;          // the beacon restarted
+      $('mIn').innerHTML = g.on ? `GPS on, ${g.baud} baud` : '<span class="warn">GPS off</span> (Time sources below)';
+      $('mBytes').textContent = `${g.bytes} bytes, ${g.good} good sentences, ${g.bad} bad`;
+      const fresh = g.ppsAge >= 0 && g.ppsAge < 1500;
+      if (g.ppsCount !== ppsLast && ppsLast >= 0 && fresh) { const l = $('mPpsLed'); l.classList.add('on'); setTimeout(() => l.classList.remove('on'), 150); }
+      ppsLast = g.ppsCount;
+      $('mPps').innerHTML = g.ppsAge < 0 ? 'no pulse seen yet' :
+        (fresh ? `<span class="ok">pulses coming in</span>` : `<span class="warn">no pulse for ${(g.ppsAge / 1000).toFixed(0)} s</span>`) +
+        ` - ${g.ppsCount} pulses` + (g.ppsPeriod ? `, interval ${(g.ppsPeriod / 1e6).toFixed(6)} s` : '') + (g.ppsUsed ? ', used for the time' : '');
+      for (const l of g.lines) if (l.st === 1) skyParse(l.t);
+      skyDraw();
+      if (!$('mPause').checked && g.lines.length) {
+        for (const l of g.lines) nmeaLines.push(l);
+        if (nmeaLines.length > 200) nmeaLines = nmeaLines.slice(-200);
+        renderNmea();
+      }
+      if (g.lines.length) nmeaSeq = g.lines[g.lines.length - 1].n; else if (g.seq > nmeaSeq) nmeaSeq = g.seq;
+    } catch (e) { }
+  }
+  setTimeout(pollGps, 500);
+}
+// ---- constellation: satellites from GSV (in view: elevation, azimuth, C/N0) and GSA (used in the fix)
+const SYS = { GP: ['GPS', '#1f6feb'], GL: ['GLONASS', '#c62828'], GA: ['Galileo', '#1a7f37'], GB: ['BeiDou', '#b26b00'],
+  BD: ['BeiDou', '#b26b00'], GQ: ['QZSS', '#8e44ad'], GI: ['NavIC', '#0f8b8d'] };
+const GSA_SYS = { 1: 'GP', 2: 'GL', 3: 'GA', 4: 'GB', 5: 'GQ', 6: 'GI' };
+const sky = {}, skyUsed = {}, gsaStamp = {};   // used: stamped with its system's latest GSA
+let skyFix = { mode: 0, hdop: '', t: 0 };
+function sysOfPrn(p) { return p >= 65 && p <= 96 ? 'GL' : p >= 193 && p <= 202 ? 'GQ' : p >= 201 && p <= 264 ? 'GB' : p >= 301 ? 'GA' : 'GP'; }
+function skyParse(t) {
+  const m = /^\$(..)(GSV|GSA),(.*)\*[0-9A-F]{2}$/.exec(t);
+  if (!m) return;
+  const f = m[3].split(','), now = Date.now();
+  if (m[2] === 'GSV') {
+    const n = f.length - 3, groups = Math.floor(n / 4);
+    const sig = n % 4 === 1 ? f[f.length - 1] : '';   // NMEA 4.1 signal id: keep the first signal only
+    if (sig && sig !== '1' && sig !== '0') return;
+    for (let k = 0; k < groups; k++) {
+      const prn = parseInt(f[3 + k * 4]);
+      if (!prn) continue;
+      const sys = m[1] === 'GN' ? sysOfPrn(prn) : m[1];
+      const el = f[4 + k * 4], az = f[5 + k * 4], snr = f[6 + k * 4];
+      sky[sys + prn] = { sys, prn, el: el === '' ? null : +el, az: az === '' ? null : +az, snr: snr === '' ? null : +snr, t: now };
+    }
+  } else {
+    let sys = m[1];
+    if (f.length >= 18 && GSA_SYS[f[17]]) sys = GSA_SYS[f[17]];
+    skyFix = { mode: +f[1] || 0, hdop: f[15] || '', t: now };
+    const stamp = ++skyParse.n;
+    for (let k = 2; k < 14; k++) {
+      const prn = parseInt(f[k]);
+      if (!prn) continue;
+      const s = sys === 'GN' ? sysOfPrn(prn) : sys;
+      skyUsed[s + prn] = stamp;
+      gsaStamp[s] = stamp;
+    }
+    if (sys !== 'GN') gsaStamp[sys] = stamp;
+  }
+}
+skyParse.n = 0;
+function skyDraw() {
+  const now = Date.now();
+  for (const k in sky) if (now - sky[k].t > 10000) delete sky[k];
+  const used = k => skyUsed[k] && skyUsed[k] === gsaStamp[sky[k].sys] && now - skyFix.t < 10000;
+  const sats = Object.keys(sky).map(k => Object.assign({ key: k, used: used(k) }, sky[k]))
+    .sort((a, b) => (a.sys < b.sys ? -1 : a.sys > b.sys ? 1 : a.prn - b.prn));
+  const col = s => (SYS[s] || ['?', '#667085'])[1];
+  // sky plot
+  const C = 150, R = 130;
+  let h = '';
+  for (const e of [0, 30, 60]) h += `<circle class="ring" cx="${C}" cy="${C}" r="${R * (90 - e) / 90}"/>`;
+  h += `<line class="ring" x1="${C - R}" y1="${C}" x2="${C + R}" y2="${C}"/><line class="ring" x1="${C}" y1="${C - R}" x2="${C}" y2="${C + R}"/>`;
+  h += `<text x="${C}" y="${C - R - 5}" text-anchor="middle">N</text><text x="${C + R + 5}" y="${C + 4}">E</text>` +
+    `<text x="${C}" y="${C + R + 15}" text-anchor="middle">S</text><text x="${C - R - 14}" y="${C + 4}">W</text>` +
+    `<text x="${C + 3}" y="${C - R * 2 / 3 - 2}">30°</text><text x="${C + 3}" y="${C - R / 3 - 2}">60°</text>`;
+  for (const s of sats) {
+    if (s.el === null || s.az === null) continue;
+    const r = R * (90 - Math.max(0, Math.min(90, s.el))) / 90, a = s.az * Math.PI / 180;
+    const x = C + r * Math.sin(a), y = C - r * Math.cos(a), c = col(s.sys);
+    const fill = s.used ? c : (s.snr ? c + '55' : 'none');
+    h += `<g><title>${(SYS[s.sys] || [s.sys])[0]} ${s.prn}: elevation ${s.el}°, azimuth ${s.az}°, ${s.snr === null ? 'no signal' : s.snr + ' dB-Hz'}${s.used ? ', used' : ''}</title>` +
+      `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9" fill="${fill}" stroke="${c}" stroke-width="1.5"/>` +
+      `<text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" style="fill:${s.used ? '#fff' : 'var(--text)'};font-size:9px">${s.prn}</text></g>`;
+  }
+  $('sky').innerHTML = h;
+  // signal bars
+  const W = 600, H = 200, top = 14, bot = 22, L = 24, n = Math.max(sats.length, 12), bw = (W - L) / n;
+  let b = '';
+  for (const v of [10, 20, 30, 40, 50]) { const y = H - bot - (H - top - bot) * v / 50; b += `<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="0.5"/><text x="0" y="${y + 4}">${v}</text>`; }
+  sats.forEach((s, k) => {
+    const v = Math.min(50, s.snr || 0), hh = (H - top - bot) * v / 50, x = L + k * bw + bw * 0.15, c = col(s.sys);
+    b += `<g><title>${(SYS[s.sys] || [s.sys])[0]} ${s.prn}: ${s.snr === null ? 'no signal' : s.snr + ' dB-Hz'}${s.used ? ', used' : ''}</title>` +
+      `<rect x="${x.toFixed(1)}" y="${(H - bot - hh).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${hh.toFixed(1)}" fill="${s.used ? c : c + '66'}" stroke="${c}"/>` +
+      `<text x="${(x + bw * 0.35).toFixed(1)}" y="${H - 8}" text-anchor="middle">${s.prn}</text></g>`;
+  });
+  $('snr').innerHTML = b;
+  // legend and summary
+  const per = {};
+  for (const s of sats) { const p = per[s.sys] || (per[s.sys] = { view: 0, used: 0 }); p.view++; if (s.used) p.used++; }
+  $('skyLegend').innerHTML = Object.keys(per).map(k => `<span><span class="sysdot" style="background:${col(k)}"></span>${(SYS[k] || [k])[0]} ${per[k].used}/${per[k].view}</span>`).join(' ') ||
+    '<span class="hint">no satellite data (GSV) yet</span>';
+  const nUsed = sats.filter(s => s.used).length;
+  const fix = now - skyFix.t < 10000 ? ['', 'no fix', '2D fix', '3D fix'][skyFix.mode] || '' : '';
+  $('skyInfo').textContent = sats.length ? `- ${nUsed} used / ${sats.length} in view${fix ? ', ' + fix : ''}${skyFix.hdop && fix ? ', HDOP ' + skyFix.hdop : ''}` : '';
+}
+function renderNmea() {
+  const f = $('mFilter').value.trim().toUpperCase();
+  const el = $('mLog');
+  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+  el.innerHTML = nmeaLines.filter(l => !f || l.t.toUpperCase().includes(f))
+    .map(l => `<span class="${l.st === 1 ? 'ok' : l.st === 2 ? 'bad' : 'no'}">${esc(l.t)}</span>`).join('\n');
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
+
 let failCount = 0;
 async function poll() {
   try {
@@ -936,6 +1090,8 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
 show((location.hash || '#o0').slice(1));
 if (!document.getElementById('s-' + tab)) show('o0');
 loadState().then(poll).catch(() => { toast('Cannot read the beacon'); poll(); });
+pollGps();
+$('mFilter').oninput = renderNmea;
 </script>
 </body>
 </html>

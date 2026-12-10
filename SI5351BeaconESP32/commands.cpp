@@ -354,7 +354,7 @@ static void handle(Print &o, char *s)
     o.println("# SEQ n [?|CLEAR|DEL k|MOVE k j|ADD step|SET k step]  step = on CW|WSPR freq filter minutes every spreadHz [text]");
     o.println("# STEP? (what runs now)   WMSG call locator dBm gps(0/1)   MODE CW|WSPR   WSPR n on freqHz every spreadHz");
     o.println("# FILT type(0=none,1=PCF8574,2=MCP23017) addr activeLow settleMs   FILT?   FSCAN?   FNAME k name   FTEST mask");
-    o.println("# WSYM? GPS? TIME? NET?   TIME hhmmss[.sss] (UTC by hand)");
+    o.println("# WSYM? GPS? NMEA? (counters, PPS, last NMEA lines) TIME? NET?   TIME hhmmss[.sss] (UTC by hand)");
     ok(o);
   }
   else if (!strcmp(cmd, "CFG?") || !strcmp(cmd, "CFG")) { printConfig(o); ok(o); }
@@ -520,6 +520,21 @@ static void handle(Print &o, char *s)
     ok(o);
   }
   else if (!strcmp(cmd, "GPS?") || !strcmp(cmd, "GPS")) { printGps(o); ok(o); }
+  else if (!strcmp(cmd, "NMEA?") || !strcmp(cmd, "NMEA"))
+  {
+    // NMEA on bytes good bad ppsCount ppsAgeMs(-1 = none) ppsPeriodUs, then the last lines: NM status text
+    o.printf("NMEA %u %lu %lu %lu %lu %ld %lu\n", gpsRunning() ? 1 : 0, (unsigned long)gps.bytes, (unsigned long)gps.good,
+             (unsigned long)gps.bad, (unsigned long)gps.ppsCount, gps.ppsAgeMs == 0xFFFFFFFFUL ? -1L : (long)gps.ppsAgeMs,
+             (unsigned long)gps.ppsPeriodUs);
+    char buf[NMEA_LINE];
+    uint32_t seq = nmeaLogSeq();
+    for (uint32_t n = seq > 10 ? seq - 9 : 1; n <= seq; n++)
+    {
+      uint8_t st = nmeaLogGet(n, buf);
+      if (st) o.printf("NM %s %s\n", st == 1 ? "OK" : st == 2 ? "BAD" : "-", buf);
+    }
+    ok(o);
+  }
   else if (!strcmp(cmd, "TIME?"))
   {
     char t[24] = "-";

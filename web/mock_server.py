@@ -34,7 +34,7 @@ def beacon(en, freq_hz, text, steps):
 
 
 S = {
-    "fw": "1.1.2", "variant": "ESP32", "textMax": 200, "nstep": 16, "nfilt": 16, "stepText": 64,
+    "fw": "1.1.3", "variant": "ESP32", "textMax": 200, "nstep": 16, "nfilt": 16, "stepText": 64,
     "ref": {"xtal": 25000000, "load": 2, "corr": 127845, "pllMult": 36, "pllA": "90011506032"},
     "unsaved": 0,
     "b": [
@@ -180,7 +180,7 @@ def command(line):
     if c in ("HELP", "?"):
         return "# mock beacon\nOK\n"
     if c in ("ID?", "ID"):
-        return "ID SI5351-BEACON 1.1.2 1 3 200 ESP32\nOK\n"
+        return "ID SI5351-BEACON 1.1.3 1 3 200 ESP32\nOK\n"
     return "ERR UNKNOWN\n"
 
 
@@ -225,6 +225,67 @@ def live():
     }
 
 
+
+def nmea(body):
+    cs = 0
+    for c in body:
+        cs ^= ord(c)
+    return "$%s*%02X" % (body, cs)
+
+
+def nmea_second(sec):
+    """The NMEA sentences the simulated GPS sends in second `sec` (UTC seconds since 1970)."""
+    t = time.gmtime(sec)
+    hms = time.strftime("%H%M%S", t) + ".00"
+    dmy = time.strftime("%d%m%y", t)
+    drift = (sec % 86400) / 240.0              # satellites move slowly across the sky
+    # (prn, elevation, azimuth, C/N0 or None, used)
+    gps_sats = [(2, 63, 112, 44, 1), (5, 41, 284, 38, 1), (12, 22, 51, 33, 1), (13, 74, 203, 46, 1),
+                (15, 9, 320, 21, 0), (18, 35, 160, 40, 1), (25, 17, 15, None, 0), (29, 52, 240, 42, 1)]
+    glo_sats = [(66, 48, 80, 39, 1), (67, 27, 140, 34, 1), (76, 61, 300, 41, 1), (82, 12, 200, None, 0)]
+
+    def gsv(talker, sats):
+        out = []
+        n = (len(sats) + 3) // 4
+        for m in range(n):
+            part = sats[m * 4:m * 4 + 4]
+            body = "%sGSV,%d,%d,%02d" % (talker, n, m + 1, len(sats))
+            for prn, el, az, snr, _ in part:
+                body += ",%02d,%02d,%03d,%s" % (prn, el, int(az + drift) % 360, "" if snr is None else "%02d" % snr)
+            out.append(nmea(body))
+        return out
+
+    def gsa(sats, sysid):
+        used = [("%02d" % p) for p, _, _, _, u in sats if u][:12]
+        return nmea("GNGSA,A,3,%s,1.6,0.9,1.3,%d" % (",".join(used + [""] * (12 - len(used))), sysid))
+
+    lines = [nmea("GNRMC,%s,A,5203.4560,N,00445.4320,E,0.02,,%s,,,A" % (hms, dmy)),
+             nmea("GNGGA,%s,5203.4560,N,00445.4320,E,1,11,0.9,2.1,M,46.9,M,," % hms),
+             gsa(gps_sats, 1), gsa(glo_sats, 2)] + gsv("GP", gps_sats) + gsv("GL", glo_sats)
+    if sec % 37 == 0:                          # now and then a damaged sentence, as on a real serial line
+        lines[-1] = lines[-1][:-2] + "00"
+    return lines
+
+
+PER_SEC = len(nmea_second(0))
+
+
+def gps_monitor(since):
+    now = now_t()
+    first = int(CLOCK0)
+    sec = int(now)
+    seq = (sec - first) * PER_SEC
+    lines = []
+    for n in range(max(since + 1, seq - 24 + 1, 1), seq + 1):
+        k = n - 1
+        ts = first + 1 + k // PER_SEC
+        bad = k % PER_SEC == PER_SEC - 1 and ts % 37 == 0
+        lines.append({"n": n, "st": 2 if bad else 1, "t": nmea_second(ts)[k % PER_SEC]})
+    nbad = sum(1 for ts in range(first + 1, sec + 1) if ts % 37 == 0)
+    return {"on": 1, "baud": 9600, "bytes": seq * 62, "good": seq - nbad, "bad": nbad,
+            "ppsCount": sec - first, "ppsAge": int((now - sec) * 1000), "ppsPeriod": 1000002, "ppsUsed": 1,
+            "seq": seq, "lines": lines}
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -249,6 +310,9 @@ class H(BaseHTTPRequestHandler):
             self.send(200, json.dumps(S))
         elif self.path == "/api/live":
             self.send(200, json.dumps(live()))
+        elif self.path.startswith("/api/gps"):
+            q = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
+            self.send(200, json.dumps(gps_monitor(int(q.get("since", ["0"])[0] or 0))))
         else:
             self.send(404, "Not found", "text/plain")
 

@@ -5,7 +5,7 @@
 #include <Arduino.h>
 
 #define FW_NAME     "SI5351-BEACON"     // same name as the Nano firmware: the Windows program works too
-#define FW_VERSION  "1.1.2"
+#define FW_VERSION  "1.1.3"
 #define FW_AUTHOR   "Bjorn Pasteuning PA5DJ - www.ham4life.com - www.pa5dj.nl"
 #define FW_VARIANT  "ESP32"
 

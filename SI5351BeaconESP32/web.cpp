@@ -232,6 +232,44 @@ static void handleLive()
   sendJson(s);
 }
 
+// GPS monitor: counters, PPS and the NMEA lines after ?since=n (polled by the Time tab)
+static void handleGps()
+{
+  if (!auth()) return;
+  uint32_t since = server.hasArg("since") ? (uint32_t)server.arg("since").toInt() : 0;
+  uint32_t seq = nmeaLogSeq();
+  String s;
+  s.reserve(3200);
+  s += "{\"on\":"; s += gpsRunning() ? 1 : 0;
+  s += ",\"baud\":"; s += tcfg.gpsBaud;
+  s += ",\"bytes\":"; s += gps.bytes;
+  s += ",\"good\":"; s += gps.good;
+  s += ",\"bad\":"; s += gps.bad;
+  s += ",\"ppsCount\":"; s += gps.ppsCount;
+  s += ",\"ppsAge\":"; s += gps.ppsAgeMs == 0xFFFFFFFFUL ? -1 : (long)gps.ppsAgeMs;
+  s += ",\"ppsPeriod\":"; s += gps.ppsPeriodUs;
+  s += ",\"ppsUsed\":"; s += gps.pps ? 1 : 0;
+  s += ",\"seq\":"; s += seq;
+  s += ",\"lines\":[";
+  char buf[NMEA_LINE];
+  uint32_t from = since + 1;
+  if (seq >= NMEA_LOG && from <= seq - NMEA_LOG) from = seq - NMEA_LOG + 1;
+  bool first = true;
+  for (uint32_t n = from; n <= seq; n++)
+  {
+    uint8_t st = nmeaLogGet(n, buf);
+    if (!st) continue;
+    if (!first) s += ',';
+    first = false;
+    s += "{\"n\":"; s += n;
+    s += ",\"st\":"; s += st;
+    s += ",\"t\":"; jstr(s, buf);
+    s += '}';
+  }
+  s += "]}";
+  sendJson(s);
+}
+
 static void handleCmd()
 {
   if (!auth()) return;
@@ -365,6 +403,7 @@ void webBegin()
   server.on("/index.html", HTTP_GET, handleRoot);
   server.on("/api/state", HTTP_GET, handleState);
   server.on("/api/live", HTTP_GET, handleLive);
+  server.on("/api/gps", HTTP_GET, handleGps);
   server.on("/api/cmd", HTTP_POST, handleCmd);
   server.on("/api/net", HTTP_POST, handleNet);
   server.on("/api/time", HTTP_POST, handleTime);

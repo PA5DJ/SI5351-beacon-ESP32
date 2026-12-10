@@ -143,6 +143,18 @@ Order of preference: **GPS** (with PPS if connected) > **NTP** (needs internet) 
 every hour, keeps the time when they are gone) > the browser's clock (*Set from this device's clock*, valid 1 hour).
 WSPR needs the time to within about a second; sequences use it to follow UTC.
 
+The **GPS monitor** shows what comes in, also without a fix: the NMEA sentences live (green = checksum OK,
+red = bad checksum; pause, filter e.g. `RMC`), the bytes and good / bad sentences received, and the **PPS** input
+(a LED that blinks with every pulse, the number of pulses and the time between the last two). Bytes but no good
+sentences usually means the wrong baud rate; no PPS pulse is normal until the GPS has a fix.
+
+**Satellites** shows the constellation from the GSV / GSA sentences: a sky plot (centre = overhead, edge =
+horizon, north up) with every satellite in view, coloured per system (GPS, GLONASS, Galileo, BeiDou, QZSS),
+filled when it is used for the fix; a bar per satellite with its signal (C/N0, dB-Hz); and the fix (2D / 3D),
+HDOP and the number used / in view per system.
+
+![Satellites](docs/images/satellites.png)
+
 ### System
 
 ![System](docs/images/system.png)
@@ -294,6 +306,7 @@ everything. The ID line ends in `ESP32`. Added for the ESP32:
 | `FILT?` | `FILT type addr activeLow settle found mask` |
 | `FSCAN?` | addresses 32..39 that answer |
 | `FNAME k name` / `FTEST mask` | name of output k (1..16) / switch outputs on by hand (bit mask, 0 = off) |
+| `NMEA?` | `NMEA on bytes good bad ppsCount ppsAgeMs(-1 = none) ppsPeriodUs` and the last 10 lines: `NM OK\|BAD\|- sentence` |
 | `TIME?` / `TIME hhmmss` | UTC, source, valid, seconds since sync, RTC / set UTC by hand |
 | `NET?` | connected, SSID, IP, access point on, AP name, host name |
 | `MEM?` | free / lowest free heap |

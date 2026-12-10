@@ -234,14 +234,54 @@ void timeNetworkUp()
 // ---------------------------------------------------------------------------
 
 static HardwareSerial gpsSerial(2);
-static bool gpsRunning = false;
-static volatile int64_t ppsUs = 0;
+static bool gpsOn = false;
+static volatile int64_t ppsUs = 0, ppsPrevUs = 0;
 static volatile uint32_t ppsCount = 0;
 
 static void IRAM_ATTR ppsIsr()
 {
+  ppsPrevUs = ppsUs;
   ppsUs = esp_timer_get_time();
   ppsCount = ppsCount + 1;
+}
+
+bool gpsRunning() { return gpsOn; }
+
+// NMEA monitor (loop task only: the web server and the serial commands run there too)
+static char nlog[NMEA_LOG][NMEA_LINE];
+static uint8_t nlogSt[NMEA_LOG];
+static uint32_t nlogSeq = 0;
+static char nraw[NMEA_LINE];
+static uint8_t nrawLen = 0, nrawSt = 3;
+
+static void nmeaLogPush()
+{
+  if (!nrawLen) return;
+  uint8_t k = nlogSeq % NMEA_LOG;
+  memcpy(nlog[k], nraw, nrawLen);
+  nlog[k][nrawLen] = 0;
+  nlogSt[k] = nrawSt;
+  nlogSeq++;
+  nrawLen = 0;
+  nrawSt = 3;
+}
+
+static void nmeaLogChar(char c)
+{
+  if (c == '\r' || c == '\n') { nmeaLogPush(); return; }
+  if (c == '$' && nrawLen) nmeaLogPush();
+  if (nrawLen >= NMEA_LINE - 1) nmeaLogPush();
+  nraw[nrawLen++] = (c >= 32 && c < 127) ? c : '.';
+}
+
+uint32_t nmeaLogSeq() { return nlogSeq; }
+
+uint8_t nmeaLogGet(uint32_t n, char *buf)
+{
+  if (n == 0 || n > nlogSeq || n + NMEA_LOG <= nlogSeq) return 0;
+  uint8_t k = (n - 1) % NMEA_LOG;
+  memcpy(buf, nlog[k], NMEA_LINE);
+  return nlogSt[k];
 }
 
 static char nf[16];
@@ -326,6 +366,7 @@ static void nmeaField()
 
 static void nmeaDone()
 {
+  gps.good++;
   gps.lastData = millis();
   if (ntype == 2) { gps.sats = pSats; return; }
   if (ntype != 1 || !pValid) return;
@@ -360,6 +401,8 @@ static void nmeaDone()
 
 static void nmeaChar(char c)
 {
+  gps.bytes++;
+  nmeaLogChar(c);
   if (c == '$')
   {
     nstate = 1; ncs = 0; nfl = 0; nfi = 0; ntype = 0;
@@ -382,6 +425,7 @@ static void nmeaChar(char c)
     case 3:
       ncsRx |= hexVal(c);
       nstate = 0;
+      nrawSt = ncsRx == ncs ? 1 : 2;
       if (ncsRx == ncs) nmeaDone(); else gps.bad++;
       return;
   }
@@ -389,12 +433,12 @@ static void nmeaChar(char c)
 
 static void gpsStart()
 {
-  if (gpsRunning) { gpsSerial.end(); detachInterrupt(PIN_PPS); gpsRunning = false; }
+  if (gpsOn) { gpsSerial.end(); detachInterrupt(PIN_PPS); gpsOn = false; }
   if (!tcfg.gps) return;
   gpsSerial.begin(tcfg.gpsBaud ? tcfg.gpsBaud : 9600, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
   pinMode(PIN_PPS, INPUT);
   attachInterrupt(PIN_PPS, ppsIsr, RISING);
-  gpsRunning = true;
+  gpsOn = true;
 }
 
 const char *gpsLocator()
@@ -421,9 +465,16 @@ void timeBegin()
 
 void timeLoop()
 {
-  if (gpsRunning)
+  if (gpsOn)
     while (gpsSerial.available()) nmeaChar((char)gpsSerial.read());
   uint32_t now = millis();
+  noInterrupts();
+  int64_t pu = ppsUs, pp = ppsPrevUs;
+  uint32_t pc = ppsCount;
+  interrupts();
+  gps.ppsCount = pc;
+  gps.ppsAgeMs = pc ? (uint32_t)((esp_timer_get_time() - pu) / 1000) : 0xFFFFFFFFUL;
+  gps.ppsPeriodUs = pc >= 2 ? (uint32_t)(pu - pp) : 0;
   gps.data = gps.lastData && now - gps.lastData < 3000;
   gps.fix = gps.lastFix && now - gps.lastFix < 3000;
   if (!gps.fix) gps.pps = false;

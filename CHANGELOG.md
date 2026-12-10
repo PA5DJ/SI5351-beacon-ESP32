@@ -1,5 +1,12 @@
 # Changelog - SI5351 Beacon ESP32
 
+## 1.1.3
+- GPS monitor on the Time tab: the NMEA sentences as they come in (checksum OK / bad, pause, filter), bytes and
+  good / bad sentences, and the PPS input (blinking LED, pulse count, time between pulses), also without a fix.
+  `/api/gps?since=n` and the command `NMEA?` give the same over the API and USB.
+- Satellites on the Time tab: sky plot (elevation / azimuth) and signal bars per satellite from GSV / GSA,
+  per system (GPS, GLONASS, Galileo, BeiDou, QZSS), used / in view, fix type and HDOP.
+
 ## 1.1.2
 - Web page: the output tabs have a separate *Output* frame (on / off, drive: for every step) and a *CW settings*
   frame (only for CW steps and for CW without sequence). Each frame sends only its own settings. The frequency
