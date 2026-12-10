@@ -49,6 +49,12 @@ section.on { display: block; }
 .fld .box input { margin: 0; flex: none; width: 16px; height: 16px; }
 .fld.act { justify-content: flex-end; }
 .fld.act button { margin: 0; align-self: flex-start; }
+/* groups: fields that belong together in a frame with a title, the frames side by side */
+.groups { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 14px; margin-top: 4px; }
+fieldset.group + fieldset.group.wide, .groups + fieldset.group { margin-top: 14px; }
+fieldset.group { margin: 0; padding: 10px 14px 14px; border: 1px solid var(--line); border-radius: 7px; min-width: 0; }
+fieldset.group > legend { padding: 0 6px; margin-left: -4px; font-size: 13px; font-weight: 600; color: var(--text); }
+fieldset.group .form { grid-template-columns: minmax(0, 1fr); margin-top: 0; gap: 12px; }
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
 .stat { background: var(--code); border-radius: 6px; padding: 8px 11px; min-width: 0; }
 .stat .l { font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 2px; }
@@ -131,6 +137,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
 @media (max-width: 760px) {
   .cols { grid-template-columns: 1fr; }
   .form, .cols .form { grid-template-columns: 1fr; }
+  .groups { grid-auto-flow: row; grid-auto-columns: auto; }
   .stepbar span { min-width: 0; }
 }
 </style>
@@ -161,13 +168,17 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
       <p class="hint">One message for all WSPR steps of all outputs. The call and locator are also the standard message of
       FT8 / FT4 steps without their own text ("CQ call locator"), the PI4 message of PI4 steps without text, the CW identification
       of PI4 (call + locator, 6 characters) and the call of the spot links.</p>
-      <div class="grid">
+      <div class="groups">
+        <div class="grid" data-group="Station">
         <label for="wCall">Call</label><input type="text" id="wCall" maxlength="11"
           oninput="this.value=this.value.toUpperCase()"><span class="hint">3..6 characters, a digit on the 2nd or 3rd place (type 1 message: no /P)</span>
+        <label for="wDbm">Power in the message</label><select id="wDbm"></select><span class="hint">what you report; the Si5351 alone gives about +10 dBm (8 mA)</span>
+        </div>
+        <div class="grid" data-group="Locator">
         <label for="wLoc">Locator</label><input type="text" id="wLoc" maxlength="6"
           oninput="this.value=this.value.toUpperCase()"><span class="hint">4 or 6 characters; the first 4 are sent</span>
         <label for="wGps">Locator from the GPS</label><span><input type="checkbox" id="wGps"></span><span class="hint">when the GPS has a position, else the locator above</span>
-        <label for="wDbm">Power in the message</label><select id="wDbm"></select><span class="hint">what you report; the Si5351 alone gives about +10 dBm (8 mA)</span>
+        </div>
       </div>
       <div class="row"><button class="primary" onclick="sendWmsg()">Send message to beacon</button><span id="wMsgInfo" class="hint"></span></div>
     </div>
@@ -188,11 +199,15 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
       <h2>Filter outputs</h2>
       <p class="hint">An I2C port expander on the same bus as the Si5351 (GPIO21 / 22) switches low-pass filters or
       relays: each sequence step chooses one output. The output goes on before the new frequency, after the settle time.</p>
-      <div class="grid">
+      <div class="groups">
+        <div class="grid" data-group="Port expander">
         <label for="fType">Port expander</label><select id="fType"><option value="0">none</option><option value="1">PCF8574 / PCF8574A (8 outputs)</option><option value="2">MCP23017 (16 outputs)</option></select><span class="hint">MCP23017: GPA0..7 = 1..8, GPB0..7 = 9..16</span>
         <label for="fAddr">I2C address</label><select id="fAddr"></select><span class="hint"><button class="small" onclick="filtScan()">Search</button> <span id="fScan"></span></span>
+        </div>
+        <div class="grid" data-group="Switching">
         <label for="fLow">Active low</label><span><input type="checkbox" id="fLow"></span><span class="hint">most relay boards switch on a low input</span>
         <label for="fSettle">Settle time, ms</label><input type="number" id="fSettle" min="0" max="500"><span class="hint">relays need about 10..50 ms</span>
+        </div>
       </div>
       <div class="row"><button class="primary" onclick="sendFilt()">Apply</button><span id="fInfo" class="hint"></span></div>
     </div>
@@ -210,10 +225,14 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
     <div class="cols">
     <div class="card">
       <h2>Reference</h2>
-      <div class="grid">
+      <div class="groups">
+        <div class="grid" data-group="Crystal">
         <label for="rXtal">Crystal frequency, Hz</label><input type="number" id="rXtal" min="10000000" max="40000000" step="1"><span class="hint">25 MHz on most modules</span>
         <label for="rLoad">Crystal load</label><select id="rLoad"><option value="1">6 pF</option><option value="2">8 pF</option><option value="3">10 pF</option></select><span class="hint">8 pF for the usual module</span>
+        </div>
+        <div class="grid" data-group="Correction">
         <label for="rCorr">Correction, ppb</label><input type="number" id="rCorr" min="-1000000" max="1000000" step="1"><span class="hint">+ = the crystal runs fast; 1 ppm = 1000 ppb</span>
+        </div>
       </div>
       <div class="row"><button class="primary" onclick="sendRef()">Send reference to beacon</button><span id="rInfo" class="hint"></span></div>
     </div>
@@ -292,12 +311,18 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
     </div>
     <div class="card">
       <h2>Time sources</h2>
-      <div class="grid">
-        <label for="tGps">GPS</label><span><input type="checkbox" id="tGps"></span><span class="hint">NMEA on GPIO16 (GPS TX), PPS on GPIO4 (optional). Highest priority</span>
+      <div class="groups">
+        <div class="grid" data-group="GPS">
+        <label for="tGps">Use GPS</label><span><input type="checkbox" id="tGps"></span><span class="hint">NMEA on GPIO16 (GPS TX), PPS on GPIO4 (optional). Highest priority</span>
         <label for="tBaud">GPS baud rate</label><select id="tBaud"><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select><span class="hint">most modules: 9600</span>
-        <label for="tNtp">NTP</label><span><input type="checkbox" id="tNtp"></span><span class="hint">needs WiFi with internet</span>
+        </div>
+        <div class="grid" data-group="NTP">
+        <label for="tNtp">Use NTP</label><span><input type="checkbox" id="tNtp"></span><span class="hint">needs WiFi with internet</span>
         <label for="tServer">NTP server</label><input type="text" id="tServer"><span class="hint">e.g. pool.ntp.org</span>
-        <label for="tRtc">RTC DS3231</label><span><input type="checkbox" id="tRtc"></span><span class="hint">on the I2C bus (GPIO21 / 22); keeps the time without GPS / network, set from GPS / NTP</span>
+        </div>
+        <div class="grid" data-group="RTC">
+        <label for="tRtc">Use the DS3231 RTC</label><span><input type="checkbox" id="tRtc"></span><span class="hint">on the I2C bus (GPIO21 / 22); keeps the time without GPS / network, set from GPS / NTP</span>
+        </div>
       </div>
       <div class="row"><button class="primary" onclick="sendTime()">Apply</button></div>
     </div>
@@ -314,13 +339,19 @@ footer { max-width: 1180px; margin: 0 auto; padding: 6px 16px 22px; color: var(-
     </div>
     <div class="card">
       <h2>WiFi settings</h2>
-      <div class="grid">
+      <div class="groups">
+        <div class="grid" data-group="Network">
         <label for="nSsid">Network (SSID)</label><input type="text" id="nSsid" maxlength="32"><span class="hint">empty = only the own access point</span>
         <label for="nPass">Password</label><input type="password" id="nPass" maxlength="64" autocomplete="new-password"><span class="hint" id="nPassHint">empty = keep the stored one</span>
-        <label for="nHostIn">Name on the network</label><input type="text" id="nHostIn" maxlength="32"><span class="hint">http://<i>name</i>.local</span>
+        </div>
+        <div class="grid" data-group="Own access point">
         <label for="nApPass">Access point password</label><input type="password" id="nApPass" maxlength="64" autocomplete="new-password"><span class="hint">for the fallback network; empty = keep. Fewer than 8 characters = open</span>
         <label for="nApAlways">Access point always on</label><span><input type="checkbox" id="nApAlways"></span><span class="hint">else only when the network cannot be reached</span>
+        </div>
+        <div class="grid" data-group="Name and page">
+        <label for="nHostIn">Name on the network</label><input type="text" id="nHostIn" maxlength="32"><span class="hint">http://<i>name</i>.local</span>
         <label for="nWebPass">Web page password</label><input type="password" id="nWebPass" maxlength="32" autocomplete="new-password"><span class="hint">user "admin"; empty = no password</span>
+        </div>
       </div>
       <div class="row"><button class="primary" onclick="sendNet()">Save and reconnect</button>
         <span class="hint">The beacon keeps sending; the page may lose the connection for a moment.</span></div>
@@ -531,17 +562,23 @@ function buildOutputs() {
       <details class="help"><summary>What these settings are for</summary><p class="hint">Used by the CW steps of the sequence (a step can have its own text), and without steps: CW on the
       frequency below, all the time. RTTY steps send this text (or their own) with the pause below between the rounds;
       the CW identification of PI4 steps uses the keying and shift. WSPR, FT8 and FT4 steps do not use these settings.</p></details>
-      <div class="form">
-        <div class="fld"><label for="freq${i}">Frequency without sequence</label><input type="text" id="freq${i}" oninput="cwPreview(${i})"><span class="hint mono" id="freqHz${i}"></span></div>
-        <div class="fld"><label for="mode${i}">CW keying</label><select id="mode${i}" onchange="cwPreview(${i})"><option value="0">FSK (F1A) - mark / space</option><option value="1">On / off (A1A)</option></select>
-          <span class="hint">FSK: the carrier is always on, mark and space are two frequencies.</span></div>
-        <div class="fld"><label for="shift${i}">Shift (space - mark), Hz</label><input type="number" id="shift${i}" step="0.01" min="-100000" max="100000"><span class="hint" id="shiftHint${i}">e.g. -250</span></div>
-        <div class="fld"><label for="wpm${i}">Speed, WPM</label><input type="number" id="wpm${i}" min="5" max="60" oninput="cwPreview(${i})"><span class="hint" id="wpmHint${i}"></span></div>
-        <div class="fld"><label for="car${i}">Long carrier after the text, s</label><input type="number" id="car${i}" min="0" max="255" oninput="cwPreview(${i})"><span class="hint">steady mark, e.g. for signal reports; 0 = none</span></div>
-        <div class="fld"><label for="pau${i}">Pause before the next round, s</label><input type="number" id="pau${i}" min="0" max="255" oninput="cwPreview(${i})"><span class="hint">space (FSK) or silence (on / off)</span></div>
-        <div class="fld wide"><label for="text${i}">CW text</label><textarea id="text${i}" rows="3" oninput="cwPreview(${i})"></textarea><span class="hint" id="textHint${i}"></span></div>
-        <div class="fld wide"><span class="lab">Morse</span><div class="morse" id="morse${i}"></div><span class="hint" id="round${i}"></span></div>
+      <div class="groups">
+        <fieldset class="group"><legend>Frequency and keying</legend><div class="form">
+          <div class="fld"><label for="freq${i}">Frequency without sequence</label><input type="text" id="freq${i}" oninput="cwPreview(${i})"><span class="hint mono" id="freqHz${i}"></span></div>
+          <div class="fld"><label for="mode${i}">CW keying</label><select id="mode${i}" onchange="cwPreview(${i})"><option value="0">FSK (F1A) - mark / space</option><option value="1">On / off (A1A)</option></select>
+            <span class="hint">FSK: the carrier is always on, mark and space are two frequencies.</span></div>
+          <div class="fld"><label for="shift${i}">Shift (space - mark), Hz</label><input type="number" id="shift${i}" step="0.01" min="-100000" max="100000"><span class="hint" id="shiftHint${i}">e.g. -250</span></div>
+        </div></fieldset>
+        <fieldset class="group"><legend>Timing</legend><div class="form">
+          <div class="fld"><label for="wpm${i}">Speed, WPM</label><input type="number" id="wpm${i}" min="5" max="60" oninput="cwPreview(${i})"><span class="hint" id="wpmHint${i}"></span></div>
+          <div class="fld"><label for="car${i}">Long carrier after the text, s</label><input type="number" id="car${i}" min="0" max="255" oninput="cwPreview(${i})"><span class="hint">steady mark, e.g. for signal reports; 0 = none</span></div>
+          <div class="fld"><label for="pau${i}">Pause before the next round, s</label><input type="number" id="pau${i}" min="0" max="255" oninput="cwPreview(${i})"><span class="hint">space (FSK) or silence (on / off)</span></div>
+        </div></fieldset>
       </div>
+      <fieldset class="group wide"><legend>Text</legend><div class="form">
+          <div class="fld wide"><label for="text${i}">CW text</label><textarea id="text${i}" rows="3" oninput="cwPreview(${i})"></textarea><span class="hint" id="textHint${i}"></span></div>
+          <div class="fld wide"><span class="lab">Morse</span><div class="morse" id="morse${i}"></div><span class="hint" id="round${i}"></span></div>
+        </div></fieldset>
       <div class="row"><button class="primary" onclick="sendCw(${i})">Send CW settings</button></div>
     </div>
   </section>`;
@@ -575,7 +612,11 @@ function formify() {
       } else { d.append(lab, ctl); if (hint) d.append(hint); }
       form.append(d);
     }
-    g.replaceWith(form);
+    if (g.dataset.group) {
+      const fs = document.createElement('fieldset'); fs.className = 'group';
+      const lg = document.createElement('legend'); lg.textContent = g.dataset.group;
+      fs.append(lg, form); g.replaceWith(fs);
+    } else g.replaceWith(form);
   });
   document.querySelectorAll('table.kv').forEach(t => {
     const st = document.createElement('div'); st.className = 'stats';

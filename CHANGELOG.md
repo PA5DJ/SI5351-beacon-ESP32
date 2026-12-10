@@ -1,5 +1,11 @@
 # Changelog - SI5351 Beacon ESP32
 
+## 1.3.1
+- Page: fields that belong together in a frame with a title inside the card, the frames side by side: Time sources
+  (GPS / NTP / RTC), WiFi settings (network / own access point / name and page), filter outputs (port expander /
+  switching), reference (crystal / correction), WSPR message (station / locator), CW settings (frequency and
+  keying / timing / text).
+
 ## 1.3.0
 - Page layout: every form in one raster (label above the field, hint below it, three fields per row, two in half
   width cards), check boxes as a box the size of a field, cards that belong together side by side with the same
