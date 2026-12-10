@@ -583,17 +583,53 @@ function cwPreview(i) {
 
 // ---------------------------------------------------------------- sequences
 function stepMin(s) { return s.mode === 1 ? 2 : Math.max(1, s.min || 1); }
-function seqTiming(i) {
-  const st = SEQ[i]; let pos = 0; const starts = []; let mis = -1;
+function seqTiming(i) { return timingOf(SEQ[i]); }
+// starts (minute in the round), round length, first misaligned WSPR step and all of them
+function timingOf(st) {
+  let pos = 0; const starts = []; let mis = -1; const bad = [];
   const on = st.filter(s => s.on).length;
   const cyc = st.reduce((a, s) => a + (s.on ? stepMin(s) : 0), 0);
   st.forEach((s, k) => {
     if (!s.on) { starts.push(null); return; }
     starts.push(pos);
-    if (on > 1 && s.mode === 1 && ((pos & 1) || (cyc & 1)) && mis < 0) mis = k;
+    if (on > 1 && s.mode === 1 && ((pos & 1) || (cyc & 1))) { bad.push(k); if (mis < 0) mis = k; }
     pos += stepMin(s);
   });
-  return { starts, cyc, mis, on };
+  return { starts, cyc, mis, bad, on };
+}
+// Makes every WSPR step start on an even minute by lengthening CW steps: the smallest number of added
+// minutes (up to 3) that works, later steps preferred. Returns the changes [{k, from, to}]
+// (empty: nothing to do, null: no CW step can do it).
+function seqFixPlan(st) {
+  if (timingOf(st).mis < 0) return [];
+  const cw = [];
+  st.forEach((s, k) => { if (s.on && s.mode === 0) cw.push(k); });
+  cw.reverse();
+  const tryAdd = add => {
+    const t = st.map((s, k) => add[k] ? Object.assign({}, s, { min: stepMin(s) + add[k] }) : s);
+    return timingOf(t).mis < 0 && Object.keys(add).every(k => stepMin(st[k]) + add[k] <= 60);
+  };
+  let best = null;
+  const walk = (from, left, add) => {
+    if (best) return;
+    if (left === 0) { if (tryAdd(add)) best = Object.assign({}, add); return; }
+    for (let j = from; j < cw.length && !best; j++) {
+      add[cw[j]] = (add[cw[j]] || 0) + 1;
+      walk(j, left - 1, add);
+      if (!--add[cw[j]]) delete add[cw[j]];
+    }
+  };
+  for (let n = 1; n <= 3 && !best; n++) walk(0, n, {});
+  if (!best) return null;
+  return Object.keys(best).map(Number).sort((x, y) => x - y).map(k => ({ k, from: stepMin(st[k]), to: stepMin(st[k]) + best[k] }));
+}
+function seqFix(i) {
+  const ch = seqFixPlan(SEQ[i]);
+  if (!ch || !ch.length) return;
+  for (const c of ch) SEQ[i][c.k].min = c.to;
+  seqDirty[i] = true;
+  renderSeq(i);
+  toast('CLK' + i + ': ' + ch.map(c => `step ${c.k + 1} ${c.from} -> ${c.to} min`).join(', ') + ' - now send the sequence to the beacon');
 }
 function newStep(i) {
   const last = SEQ[i][SEQ[i].length - 1];
@@ -657,7 +693,7 @@ function renderSeq(i) {
       <td><input type="number" min="1" max="99" value="${s.every}" ${w ? '' : 'disabled'} onchange="seqSet(${i},${k},'every',this)"></td>
       <td><input type="number" min="0" max="100" value="${s.spread}" ${w ? '' : 'disabled'} onchange="seqSet(${i},${k},'spread',this)"></td>
       <td><input type="text" class="t mono" maxlength="${S.stepText}" value="${esc(s.text)}" ${w ? 'disabled' : ''} oninput="seqSet(${i},${k},'text',this)"></td>
-      <td class="hint mono">${start === null ? '-' : '+' + start + ' min'}${tm.mis === k ? ' <span class="badge warn">odd</span>' : ''}</td>
+      <td class="hint mono">${start === null ? '-' : '+' + start + ' min'}${tm.bad.includes(k) ? ' <span class="badge warn">odd</span>' : ''}</td>
       <td style="white-space:nowrap"><button class="small" title="Up" onclick="seqMove(${i},${k},-1)">&uarr;</button><button class="small" title="Down" onclick="seqMove(${i},${k},1)">&darr;</button><button class="small" title="Duplicate" onclick="seqDup(${i},${k})">&#x29C9;</button><button class="small" title="Remove" onclick="seqDel(${i},${k})">&times;</button></td>
     </tr>`;
   }).join('') || `<tr><td colspan="11" class="hint">No steps: CW on the frequency in the CW settings below.</td></tr>`;
@@ -668,7 +704,16 @@ function seqInfo(i) {
   cwPreview(i);
   $('seqInfo' + i).textContent = SEQ[i].length ? `- ${SEQ[i].length} steps, ${tm.on} on, one round ${tm.cyc} min` : '';
   let w = '';
-  if (tm.mis >= 0) w = `<span class="bad">Step ${tm.mis + 1} (WSPR) does not start on an even minute${tm.cyc & 1 ? ' (the round is an odd number of minutes)' : ''}: it will stay silent. Make the steps before it add up to an even number.</span> `;
+  if (tm.mis >= 0) {
+    const steps = tm.bad.map(k => k + 1).join(', ');
+    w = '<span class="bad">' + (tm.cyc & 1
+      ? `The round is ${tm.cyc} minutes, an odd number: it starts on an even and an odd minute in turn, so WSPR step${tm.bad.length > 1 ? 's' : ''} ${steps} stay${tm.bad.length > 1 ? '' : 's'} silent in every other round. WSPR needs an even round.`
+      : `WSPR step${tm.bad.length > 1 ? 's' : ''} ${steps} start${tm.bad.length > 1 ? '' : 's'} on an odd minute and stay${tm.bad.length > 1 ? '' : 's'} silent: the steps before ${tm.bad.length > 1 ? 'them' : 'it'} must add up to an even number of minutes.`) + '</span> ';
+    const ch = seqFixPlan(SEQ[i]);
+    if (ch && ch.length) w += `<button class="small primary" onclick="seqFix(${i})">Fix: ${ch.map(c => `step ${c.k + 1} (CW) ${c.from} &rarr; ${c.to} min`).join(', ')}</button> `;
+    else w += '<span class="bad">Add a CW step of 1 minute, or move the WSPR steps.</span> ';
+    w += '<br>';
+  }
   if (seqDirty[i]) w += '<span class="warn">Changed - not sent to the beacon yet.</span>';
   $('seqWarn' + i).innerHTML = w;
 }

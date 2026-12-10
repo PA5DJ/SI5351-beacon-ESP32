@@ -1,5 +1,10 @@
 # Changelog - SI5351 Beacon ESP32
 
+## 1.1.4
+- Sequence: a **Fix** button next to the warning when WSPR steps do not start on an even minute. It lengthens CW
+  steps by the fewest minutes that make every WSPR step start on an even minute and shows what it changes.
+  The warning now says whether the round is odd (silent in every other round) and marks every affected step.
+
 ## 1.1.3
 - GPS monitor on the Time tab: the NMEA sentences as they come in (checksum OK / bad, pause, filter), bytes and
   good / bad sentences, and the PPS input (blinking LED, pulse count, time between pulses), also without a fix.

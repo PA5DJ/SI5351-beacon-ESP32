@@ -186,7 +186,8 @@ A sequence is a list of steps that an output runs in turn, as a **round**. Per s
   After a restart the beacon is at the same place, and beacons with the same sequence run in step.
 - **WSPR steps must start on an even minute.** The steps before a WSPR step must add up to an even number of
   minutes, and the whole round too. The page marks a step that does not with **odd** and a warning; such a step
-  stays silent in the rounds where it would start on an odd minute.
+  stays silent in the rounds where it would start on an odd minute. The **Fix** button next to the warning
+  lengthens CW steps by the fewest minutes that make it right (e.g. a CW step of 1 -> 2 min), then send the sequence.
 - Without valid time CW steps run on the beacon's own timer, WSPR steps are silent.
 - On every step change: output off, filter relays switched, **settle time**, new frequency, start.
 - *Hold* (mark / space / a WSPR tone) keeps the output on the current step until *Run*.
